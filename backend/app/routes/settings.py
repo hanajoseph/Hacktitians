@@ -18,6 +18,7 @@ from app.services.industry_profiles import (
     list_all_industry_profiles,
     normalize_custom_config,
 )
+from app.services.reevaluate import reevaluate_emails_for_workspace
 
 router = APIRouter(prefix="/api/settings", tags=["Settings"])
 
@@ -133,8 +134,9 @@ def apply_industry_profile(
     db: Session = Depends(get_db),
 ) -> dict:
     """Switch active organization industry and optionally reset SLA rows to its defaults."""
-    _, _, active_org = ctx
+    user, _, active_org = ctx
     active_org.industry = payload.industry
+    user.industry = payload.industry
     if payload.apply_sla_defaults:
         rows = _ensure_org_settings(db, active_org)
         by_cat = {r.category: r for r in rows}
@@ -146,12 +148,14 @@ def apply_industry_profile(
                 row.auto_escalate = preset["auto_escalate"]
     db.commit()
     db.refresh(active_org)
+    reeval = reevaluate_emails_for_workspace(db, organization=active_org, user=user)
     updated_rows = _ensure_org_settings(db, active_org)
     spec = get_industry_profile(active_org.industry)
     return {
         "active_industry": spec.key,
         "sample_dataset": spec.sample_dataset,
         "settings": [_to_response(r) for r in updated_rows],
+        "reevaluation": reeval,
     }
 
 

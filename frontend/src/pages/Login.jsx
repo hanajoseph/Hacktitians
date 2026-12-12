@@ -9,9 +9,12 @@ import {
   EyeOff,
   Lock,
   Mail,
+  Moon,
   ShieldCheck,
+  Sun,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import { fetchDemoAccounts } from "../services/api";
 
 const DEMO_PASSWORDS = {
@@ -42,12 +45,11 @@ const FALLBACK_DEMO_ACCOUNTS = [
 ];
 
 const INDUSTRY_OPTIONS = [
-  { value: "ecommerce", label: "E-Commerce & Retail" },
-  { value: "healthcare", label: "Healthcare Administration" },
-  { value: "education", label: "Education & Campus" },
-  { value: "it", label: "IT & Software SaaS" },
-  { value: "corporate", label: "Corporate & General Business" },
-  { value: "custom", label: "Custom Organization" },
+  { value: "personal", label: "Personal" },
+  { value: "corporate", label: "Industrial / Corporate" },
+  { value: "ecommerce", label: "E-Commerce" },
+  { value: "healthcare", label: "Healthcare" },
+  { value: "other", label: "Other" },
 ];
 
 const TIMEZONE_OPTIONS = [
@@ -58,10 +60,9 @@ const TIMEZONE_OPTIONS = [
   "Asia/Singapore",
 ];
 
-const SIZE_OPTIONS = ["1-10", "11-50", "51-200", "200+"];
-
 export default function Login() {
-  const { isAuthenticated, loading, login, onboard } = useAuth();
+  const { isAuthenticated, loading, login, register } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = location.state?.from || "/";
@@ -79,15 +80,12 @@ export default function Login() {
     remember_me: true,
   });
 
-  const [onboardForm, setOnboardForm] = useState({
-    organization_name: "",
-    industry: "ecommerce",
-    org_type: "Customer Support Operations",
-    timezone: "Asia/Kolkata",
-    size: "11-50",
+  const [registerForm, setRegisterForm] = useState({
     full_name: "",
     email: "",
     password: "",
+    industry: "personal",
+    timezone: "Asia/Kolkata",
   });
 
   useEffect(() => {
@@ -153,38 +151,35 @@ export default function Login() {
     }
   }
 
-  async function handleOnboardSubmit(e) {
+  async function handleRegisterSubmit(e) {
     e.preventDefault();
     setError("");
-    if (onboardForm.organization_name.trim().length < 2) {
-      setError("Organization name must be at least 2 characters.");
+    if (registerForm.full_name.trim().length < 2) {
+      setError("Please enter your full name (at least 2 characters).");
       return;
     }
-    if (onboardForm.full_name.trim().length < 2) {
-      setError("Please enter the administrator's full name.");
+    if (!registerForm.email.trim().includes("@")) {
+      setError("Please enter a valid email address.");
       return;
     }
-    if (!onboardForm.email.trim().includes("@")) {
-      setError("Please enter a valid administrator email address.");
-      return;
-    }
-    if (onboardForm.password.length < 6) {
+    if (registerForm.password.length < 6) {
       setError("Password must be at least 6 characters.");
       return;
     }
 
     setSubmitting(true);
     try {
-      await onboard({
-        ...onboardForm,
-        organization_name: onboardForm.organization_name.trim(),
-        org_type: onboardForm.org_type.trim() || "Support Operations",
-        full_name: onboardForm.full_name.trim(),
-        email: onboardForm.email.trim().toLowerCase(),
+      await register({
+        full_name: registerForm.full_name.trim(),
+        email: registerForm.email.trim().toLowerCase(),
+        password: registerForm.password,
+        industry: registerForm.industry,
+        timezone: registerForm.timezone,
+        remember_me: true,
       });
       navigate("/", { replace: true });
     } catch (err) {
-      setError(err.message || "Could not create organization workspace.");
+      setError(err.message || "Could not create your MailPilot account.");
     } finally {
       setSubmitting(false);
     }
@@ -192,30 +187,30 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col lg:flex-row">
-      {/* Left editorial context rail */}
-      <aside className="lg:w-[44%] bg-nav border-b lg:border-b-0 lg:border-r border-electric/20 px-8 py-10 lg:px-12 lg:py-14 flex flex-col justify-between">
+      {/* Left Deep Navy brand panel */}
+      <aside className="lg:w-[48%] bg-[#101B2D] border-b lg:border-b-0 lg:border-r border-[#1E2F4A] px-8 py-10 lg:px-12 lg:py-14 flex flex-col justify-between text-[#F7F8FA]">
         <div>
           <div className="flex items-center gap-3">
-            <span className="h-10 w-10 rounded-xl bg-royal border border-neon/40 text-ink flex items-center justify-center shadow-[0_0_18px_rgba(22,139,255,0.35)]">
+            <span className="h-10 w-10 rounded-xl bg-[#20B8C0] text-[#101B2D] flex items-center justify-center shadow-sm">
               <Mail className="h-5 w-5" />
             </span>
             <div>
-              <p className="font-semibold tracking-tight text-lg text-ink leading-none">
-                MailPilot
+              <p className="font-semibold tracking-tight text-lg text-[#F7F8FA] leading-none">
+                MailPilot <span className="text-[#20B8C0] text-sm">AI</span>
               </p>
-              <p className="text-xs text-ice mt-1">AI Email Command Centre</p>
+              <p className="text-xs text-slate-300 mt-1">Smart Email Triage &amp; Action Board</p>
             </div>
           </div>
 
           <div className="mt-10 max-w-md">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-royal/20 border border-electric/35 px-3 py-1 text-xs font-medium text-ice">
-              <ShieldCheck className="h-3.5 w-3.5 text-neon" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#182740] border border-[#20B8C0]/40 px-3 py-1 text-xs font-medium text-[#20B8C0]">
+              <ShieldCheck className="h-3.5 w-3.5" />
               Role-Based Workspace Access
             </span>
-            <h1 className="mt-4 text-3xl font-semibold tracking-tight text-ink leading-snug">
-              Midnight-grade triage &amp; command workflows for support teams.
+            <h1 className="mt-4 text-3xl font-semibold tracking-tight text-[#F7F8FA] leading-snug">
+              Intelligent email triage built for modern support operations.
             </h1>
-            <p className="mt-3 text-sm text-ink-muted leading-relaxed">
+            <p className="mt-3 text-sm text-slate-300 leading-relaxed">
               Sign into your MailPilot organization workspace to triage incoming customer
               emails, manage SLA deadlines, coordinate team handoffs, and monitor emerging
               incident clusters.
@@ -228,26 +223,44 @@ export default function Login() {
               "Cross-customer isolation, thread merging, and strict duplicate protection",
               "Role-enforced access for Administrators, Managers, and Support Agents",
             ].map((item) => (
-              <div key={item} className="flex items-start gap-2.5 text-sm text-ink">
-                <CheckCircle2 className="h-4 w-4 text-neon mt-0.5 shrink-0" />
+              <div key={item} className="flex items-start gap-2.5 text-sm text-slate-200">
+                <CheckCircle2 className="h-4 w-4 text-[#20B8C0] mt-0.5 shrink-0" />
                 <span>{item}</span>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="mt-10 pt-6 border-t border-electric/15 text-xs text-ink-muted">
-          MailPilot uses local workspace accounts — no external Gmail or Outlook OAuth
-          required.
+        <div className="mt-10 pt-6 border-t border-white/10 text-xs text-slate-300">
+          Create a personal MailPilot account or sign into a demo workspace to classify
+          emails, connect Gmail OAuth, and manage support SLA deadlines.
         </div>
       </aside>
 
       {/* Right auth workspace card */}
-      <main className="flex-1 flex items-center justify-center px-6 py-10 lg:px-12">
+      <main className="relative flex-1 flex items-center justify-center px-6 py-10 lg:px-12 bg-canvas">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+          className="absolute top-4 right-4 inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:border-[#20B8C0] transition-colors shadow-sm"
+        >
+          {isDark ? (
+            <>
+              <Sun className="h-3.5 w-3.5 text-[#20B8C0]" />
+              <span>Light Mode</span>
+            </>
+          ) : (
+            <>
+              <Moon className="h-3.5 w-3.5 text-ink-muted" />
+              <span>Dark Mode</span>
+            </>
+          )}
+        </button>
         <div className="w-full max-w-lg space-y-6">
           <div className="me-card rounded-2xl p-6 sm:p-8">
             {/* Mode Switcher */}
-            <div className="inline-flex rounded-xl bg-nav p-1 border border-line w-full">
+            <div className="inline-flex rounded-xl bg-surface-muted p-1 border border-line w-full">
               <button
                 type="button"
                 onClick={() => {
@@ -256,7 +269,7 @@ export default function Login() {
                 }}
                 className={`flex-1 rounded-lg px-4 py-2 text-sm font-medium transition-all ${
                   mode === "login"
-                    ? "me-selected text-ink"
+                    ? "bg-surface text-ink shadow-sm border border-[#20B8C0]/40"
                     : "text-ink-muted hover:text-ink"
                 }`}
               >
@@ -265,16 +278,16 @@ export default function Login() {
               <button
                 type="button"
                 onClick={() => {
-                  setMode("onboard");
+                  setMode("register");
                   setError("");
                 }}
                 className={`flex-1 rounded-lg px-4 py-2 text-sm font-medium transition-all ${
-                  mode === "onboard"
-                    ? "me-selected text-ink"
+                  mode === "register"
+                    ? "bg-surface text-ink shadow-sm border border-[#20B8C0]/40"
                     : "text-ink-muted hover:text-ink"
                 }`}
               >
-                Create Organization
+                Create Account
               </button>
             </div>
 
@@ -368,14 +381,14 @@ export default function Login() {
                   <button
                     type="button"
                     onClick={() => setShowHelpNote((prev) => !prev)}
-                    className="text-ice hover:text-neon hover:underline font-medium"
+                    className="text-ice hover:text-[#20B8C0] hover:underline font-medium"
                   >
                     Forgot password?
                   </button>
                 </div>
 
                 {showHelpNote && (
-                  <div className="rounded-xl border border-line bg-nav px-3.5 py-2.5 text-xs text-ink-muted">
+                  <div className="rounded-xl border border-line bg-canvas px-3.5 py-2.5 text-xs text-ink-muted">
                     Local workspaces do not send reset emails. Contact your Workspace
                     Administrator to update your credentials, or sign in with one of the
                     demo accounts below.
@@ -385,50 +398,50 @@ export default function Login() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-royal hover:bg-electric me-primary-glow text-ink px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-60"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl me-primary-glow text-white px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-60"
                 >
                   <span>{submitting ? "Signing in..." : "Sign In"}</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleOnboardSubmit} className="mt-6 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="sm:col-span-2">
-                    <label
-                      htmlFor="org-name"
-                      className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
-                    >
-                      Organization Name
-                    </label>
-                    <input
-                      id="org-name"
-                      type="text"
-                      value={onboardForm.organization_name}
-                      onChange={(e) =>
-                        setOnboardForm((prev) => ({
-                          ...prev,
-                          organization_name: e.target.value,
-                        }))
-                      }
-                      placeholder="e.g. Horizon Health Desk"
-                      className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2 text-sm text-ink focus:outline-none focus:border-forest"
-                      required
-                    />
-                  </div>
+              <form onSubmit={handleRegisterSubmit} className="mt-6 space-y-4">
+                <div>
+                  <label
+                    htmlFor="reg-fullname"
+                    className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
+                  >
+                    Full Name
+                  </label>
+                  <input
+                    id="reg-fullname"
+                    type="text"
+                    value={registerForm.full_name}
+                    onChange={(e) =>
+                      setRegisterForm((prev) => ({
+                        ...prev,
+                        full_name: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. Hana Joseph"
+                    className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2 text-sm text-ink focus:outline-none focus:border-forest"
+                    required
+                  />
+                </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
-                      htmlFor="org-industry"
+                      htmlFor="reg-industry"
                       className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
                     >
-                      Industry Profile
+                      Industry Focus
                     </label>
                     <select
-                      id="org-industry"
-                      value={onboardForm.industry}
+                      id="reg-industry"
+                      value={registerForm.industry}
                       onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, industry: e.target.value }))
+                        setRegisterForm((prev) => ({ ...prev, industry: e.target.value }))
                       }
                       className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm text-ink focus:outline-none focus:border-forest"
                     >
@@ -442,35 +455,16 @@ export default function Login() {
 
                   <div>
                     <label
-                      htmlFor="org-type"
+                      htmlFor="reg-timezone"
                       className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
                     >
-                      Organization Type
-                    </label>
-                    <input
-                      id="org-type"
-                      type="text"
-                      value={onboardForm.org_type}
-                      onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, org_type: e.target.value }))
-                      }
-                      placeholder="Customer Support"
-                      className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2 text-sm text-ink focus:outline-none focus:border-forest"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="org-timezone"
-                      className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
-                    >
-                      Default Timezone
+                      Timezone
                     </label>
                     <select
-                      id="org-timezone"
-                      value={onboardForm.timezone}
+                      id="reg-timezone"
+                      value={registerForm.timezone}
                       onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, timezone: e.target.value }))
+                        setRegisterForm((prev) => ({ ...prev, timezone: e.target.value }))
                       }
                       className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm text-ink focus:outline-none focus:border-forest"
                     >
@@ -481,96 +475,73 @@ export default function Login() {
                       ))}
                     </select>
                   </div>
-
-                  <div>
-                    <label
-                      htmlFor="org-size"
-                      className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
-                    >
-                      Team Size
-                    </label>
-                    <select
-                      id="org-size"
-                      value={onboardForm.size}
-                      onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, size: e.target.value }))
-                      }
-                      className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm text-ink focus:outline-none focus:border-forest"
-                    >
-                      {SIZE_OPTIONS.map((s) => (
-                        <option key={s} value={s}>
-                          {s} people
-                        </option>
-                      ))}
-                    </select>
-                  </div>
                 </div>
 
-                <div className="pt-2 border-t border-line space-y-3">
-                  <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
-                    Administrator Account
-                  </p>
-                  <div>
+                <div>
+                  <label
+                    htmlFor="reg-email"
+                    className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
+                  >
+                    Email Address
+                  </label>
+                  <input
+                    id="reg-email"
+                    type="email"
+                    value={registerForm.email}
+                    onChange={(e) =>
+                      setRegisterForm((prev) => ({ ...prev, email: e.target.value }))
+                    }
+                    placeholder="you@example.com"
+                    className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2 text-sm text-ink focus:outline-none focus:border-forest"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="reg-password"
+                    className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
+                  >
+                    Password
+                  </label>
+                  <div className="relative">
                     <input
-                      type="text"
-                      value={onboardForm.full_name}
+                      id="reg-password"
+                      type={showPassword ? "text" : "password"}
+                      value={registerForm.password}
                       onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, full_name: e.target.value }))
+                        setRegisterForm((prev) => ({
+                          ...prev,
+                          password: e.target.value,
+                        }))
                       }
-                      placeholder="Administrator Full Name"
-                      className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2 text-sm text-ink focus:outline-none focus:border-forest"
+                      placeholder="Password (min 6 chars)"
+                      className="w-full rounded-xl border border-line bg-canvas pl-3.5 pr-10 py-2 text-sm text-ink focus:outline-none focus:border-forest"
                       required
                     />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="email"
-                      value={onboardForm.email}
-                      onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, email: e.target.value }))
-                      }
-                      placeholder="admin@organization.org"
-                      className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2 text-sm text-ink focus:outline-none focus:border-forest"
-                      required
-                    />
-                    <div className="relative">
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        value={onboardForm.password}
-                        onChange={(e) =>
-                          setOnboardForm((prev) => ({
-                            ...prev,
-                            password: e.target.value,
-                          }))
-                        }
-                        placeholder="Password (min 6 chars)"
-                        className="w-full rounded-xl border border-line bg-canvas pl-3.5 pr-10 py-2 text-sm text-ink focus:outline-none focus:border-forest"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? "Hide password" : "Show password"}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink p-1"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="h-4 w-4" />
-                        ) : (
-                          <Eye className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink p-1"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
                   </div>
                 </div>
 
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-royal hover:bg-electric me-primary-glow text-ink px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-60"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl me-primary-glow text-white px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-60"
                 >
                   <Building2 className="h-4 w-4" />
                   <span>
-                    {submitting ? "Creating workspace..." : "Create & Enter Workspace"}
+                    {submitting ? "Creating account..." : "Create Personal Account"}
                   </span>
                 </button>
               </form>
@@ -589,7 +560,7 @@ export default function Login() {
                     One-click sign in with pre-seeded roles for MailPilot Demo Ops.
                   </p>
                 </div>
-                <span className="rounded-full bg-royal/20 border border-electric/35 px-2.5 py-0.5 text-[11px] font-medium text-ice">
+                <span className="rounded-full bg-sage border border-[#20B8C0]/35 px-2.5 py-0.5 text-[11px] font-medium text-ice">
                   Demo Ready
                 </span>
               </div>
@@ -600,7 +571,7 @@ export default function Login() {
                     type="button"
                     disabled={submitting}
                     onClick={() => handleDemoSignIn(acc)}
-                    className="w-full text-left rounded-xl border border-line bg-nav hover:border-electric/55 hover:bg-surface-muted/60 px-3.5 py-2.5 transition-all flex items-center justify-between gap-3 disabled:opacity-60"
+                    className="w-full text-left rounded-xl border border-line bg-canvas hover:border-[#20B8C0]/60 hover:bg-sage/60 px-3.5 py-2.5 transition-all flex items-center justify-between gap-3 disabled:opacity-60"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -615,7 +586,7 @@ export default function Login() {
                         {acc.description}
                       </p>
                     </div>
-                    <span className="text-xs font-medium text-ice shrink-0">
+                    <span className="text-xs font-semibold text-ice shrink-0">
                       Sign in
                     </span>
                   </button>

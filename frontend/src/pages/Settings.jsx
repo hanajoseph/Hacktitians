@@ -9,17 +9,21 @@ import {
   RefreshCw,
   Save,
   Shield,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { ErrorState, LoadingState, PageHeader } from "../components/Feedback";
+import { GmailConnectionCard } from "../components/GmailConnectionCard";
 import { useAuth } from "../context/AuthContext";
 import {
   applyIndustryProfile,
   fetchIndustryProfiles,
   fetchSettings,
+  fetchUserPreferences,
   updateCurrentOrganization,
   updateCustomConfig,
   updateSettings,
+  updateUserPreferences,
 } from "../services/api";
 
 export default function Settings({ onNotify }) {
@@ -41,9 +45,18 @@ export default function Settings({ onNotify }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingOrg, setSavingOrg] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
+  const [prefForm, setPrefForm] = useState({
+    full_name: user?.full_name || "",
+    industry: user?.industry || organization?.industry || "personal",
+    timezone: organization?.timezone || "Asia/Kolkata",
+    auto_create_tickets: true,
+    mark_read_on_open: true,
+    needs_review_threshold: 65,
+  });
   const [orgForm, setOrgForm] = useState({
     name: organization?.name || "",
     industry: organization?.industry || "ecommerce",
@@ -70,13 +83,30 @@ export default function Settings({ onNotify }) {
     setError("");
     setFormError("");
     try {
-      const [data, profileData] = await Promise.all([
+      const [data, profileData, prefsData] = await Promise.all([
         fetchSettings(),
         fetchIndustryProfiles().catch(() => null),
+        fetchUserPreferences().catch(() => null),
       ]);
       setItems(data);
       if (data.length > 0 && data[0].thread_similarity_threshold !== undefined) {
         setThreshold(Number(data[0].thread_similarity_threshold));
+      }
+      if (prefsData) {
+        const inner = prefsData.preferences || {};
+        setPrefForm({
+          full_name: prefsData.full_name || user?.full_name || "",
+          industry: prefsData.industry || organization?.industry || "personal",
+          timezone: prefsData.timezone || organization?.timezone || "Asia/Kolkata",
+          auto_create_tickets:
+            inner.auto_create_tickets !== undefined ? Boolean(inner.auto_create_tickets) : true,
+          mark_read_on_open:
+            inner.mark_read_on_open !== undefined ? Boolean(inner.mark_read_on_open) : true,
+          needs_review_threshold:
+            inner.needs_review_threshold !== undefined
+              ? Number(inner.needs_review_threshold)
+              : 65,
+        });
       }
       if (profileData) {
         setProfiles(profileData.profiles || []);
@@ -165,6 +195,47 @@ export default function Settings({ onNotify }) {
     }
   }
 
+  async function handleSavePreferences(e) {
+    e.preventDefault();
+    const thresholdNum = Number(prefForm.needs_review_threshold);
+    if (Number.isNaN(thresholdNum) || thresholdNum < 10 || thresholdNum > 99) {
+      onNotify?.({
+        type: "error",
+        title: "Invalid threshold",
+        message: "Needs Review threshold must be between 10 and 99.",
+      });
+      return;
+    }
+    setSavingPrefs(true);
+    try {
+      const res = await updateUserPreferences({
+        full_name: prefForm.full_name.trim() || undefined,
+        industry: prefForm.industry,
+        timezone: prefForm.timezone,
+        auto_create_tickets: prefForm.auto_create_tickets,
+        mark_read_on_open: prefForm.mark_read_on_open,
+        needs_review_threshold: thresholdNum,
+      });
+      await refreshAuth();
+      const reevalNote = res?.reevaluation
+        ? ` Re-evaluated ${res.reevaluation.reevaluated_count} email(s) (${res.reevaluation.preserved_override_count} manual override(s) preserved).`
+        : "";
+      onNotify?.({
+        type: "success",
+        title: "Preferences saved",
+        message: "Your personal industry, timezone, and email preferences were updated." + reevalNote,
+      });
+    } catch (err) {
+      onNotify?.({
+        type: "error",
+        title: "Save failed",
+        message: err.message || "Could not update preferences.",
+      });
+    } finally {
+      setSavingPrefs(false);
+    }
+  }
+
   async function handleOrgSave(e) {
     e.preventDefault();
     if (!canEdit) return;
@@ -200,12 +271,16 @@ export default function Settings({ onNotify }) {
       if (res.settings) {
         setItems(res.settings);
       }
+      const reevalNote = res.reevaluation
+        ? ` Re-evaluated ${res.reevaluation.reevaluated_count} email(s) (${res.reevaluation.preserved_override_count} manual override(s) preserved).`
+        : "";
       onNotify?.({
         type: "success",
         title: "Industry profile applied",
-        message: applySlaDefaults
-          ? `Switched workspace to ${selectedIndustry} and updated recommended SLA deadlines.`
-          : `Switched workspace industry to ${selectedIndustry}.`,
+        message:
+          (applySlaDefaults
+            ? `Switched workspace to ${selectedIndustry} and updated recommended SLA deadlines.`
+            : `Switched workspace industry to ${selectedIndustry}.`) + reevalNote,
       });
     } catch (err) {
       onNotify?.({
@@ -274,7 +349,7 @@ export default function Settings({ onNotify }) {
             type="button"
             onClick={loadSettings}
             disabled={loading || saving}
-            className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-muted disabled:opacity-60 transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#182740] px-3.5 py-2 text-sm font-medium text-[#F7F8FA] hover:border-[#20B8C0] disabled:opacity-60 transition-colors"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             <span>Reload</span>
@@ -292,13 +367,140 @@ export default function Settings({ onNotify }) {
         </div>
       )}
 
+      <GmailConnectionCard onNotify={onNotify} />
+
+      <form
+        onSubmit={handleSavePreferences}
+        className="me-card rounded-xl p-5 space-y-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal className="h-4 w-4 text-[#20B8C0]" />
+            <h2 className="text-base font-semibold text-ink">
+              Personal Account &amp; Email Intelligence Preferences
+            </h2>
+          </div>
+          <span className="text-xs text-ink-muted">{user?.email}</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div>
+            <label htmlFor="pref-fullname" className="block text-xs font-medium text-ink mb-1">
+              Display Name
+            </label>
+            <input
+              id="pref-fullname"
+              type="text"
+              value={prefForm.full_name}
+              onChange={(e) => setPrefForm((p) => ({ ...p, full_name: e.target.value }))}
+              className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="pref-industry" className="block text-xs font-medium text-ink mb-1">
+              Industry Profile
+            </label>
+            <select
+              id="pref-industry"
+              value={prefForm.industry}
+              onChange={(e) => setPrefForm((p) => ({ ...p, industry: e.target.value }))}
+              className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+            >
+              <option value="personal">Personal</option>
+              <option value="corporate">Industrial / Corporate</option>
+              <option value="ecommerce">E-Commerce</option>
+              <option value="healthcare">Healthcare</option>
+              <option value="education">Education</option>
+              <option value="it">IT &amp; Software</option>
+              <option value="custom">Custom</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="pref-timezone" className="block text-xs font-medium text-ink mb-1">
+              Display Timezone
+            </label>
+            <select
+              id="pref-timezone"
+              value={prefForm.timezone}
+              onChange={(e) => setPrefForm((p) => ({ ...p, timezone: e.target.value }))}
+              className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+            >
+              <option value="Asia/Kolkata">Asia/Kolkata</option>
+              <option value="UTC">UTC</option>
+              <option value="America/New_York">America/New_York</option>
+              <option value="Europe/London">Europe/London</option>
+              <option value="Asia/Singapore">Asia/Singapore</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="pref-review-threshold" className="block text-xs font-medium text-ink mb-1">
+              Needs Review Threshold (%)
+            </label>
+            <input
+              id="pref-review-threshold"
+              type="number"
+              min="10"
+              max="99"
+              step="1"
+              value={prefForm.needs_review_threshold}
+              onChange={(e) =>
+                setPrefForm((p) => ({ ...p, needs_review_threshold: e.target.value }))
+              }
+              className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink tabular-nums focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+          <div className="flex flex-wrap items-center gap-5 text-xs text-ink">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={prefForm.auto_create_tickets}
+                onChange={(e) =>
+                  setPrefForm((p) => ({ ...p, auto_create_tickets: e.target.checked }))
+                }
+                className="h-4 w-4 rounded border-line accent-[#20B8C0]"
+              />
+              <span>Automatically create support tickets for customer issues</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={prefForm.mark_read_on_open}
+                onChange={(e) =>
+                  setPrefForm((p) => ({ ...p, mark_read_on_open: e.target.checked }))
+                }
+                className="h-4 w-4 rounded border-line accent-[#20B8C0]"
+              />
+              <span>Automatically mark email as read when opened</span>
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingPrefs}
+            className="inline-flex items-center gap-2 rounded-lg me-primary-glow px-4 py-2 text-xs font-medium text-white disabled:opacity-60 transition-all"
+          >
+            {savingPrefs ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
+            <span>{savingPrefs ? "Saving..." : "Save My Preferences"}</span>
+          </button>
+        </div>
+      </form>
+
       {organization && (
         <form
           onSubmit={handleOrgSave}
           className="me-card rounded-xl p-5 space-y-4"
         >
           <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-neon" />
+            <Building2 className="h-4 w-4 text-[#20B8C0]" />
             <h2 className="text-base font-semibold text-ink">Organization Workspace Profile</h2>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -312,7 +514,7 @@ export default function Settings({ onNotify }) {
                 disabled={!canEdit}
                 value={orgForm.name}
                 onChange={(e) => setOrgForm((p) => ({ ...p, name: e.target.value }))}
-                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
                 required
               />
             </div>
@@ -325,14 +527,16 @@ export default function Settings({ onNotify }) {
                 disabled={!canEdit}
                 value={orgForm.industry}
                 onChange={(e) => setOrgForm((p) => ({ ...p, industry: e.target.value }))}
-                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
               >
+                <option value="personal">Personal</option>
+                <option value="corporate">Industrial / Corporate</option>
                 <option value="ecommerce">E-Commerce</option>
                 <option value="healthcare">Healthcare</option>
                 <option value="education">Education</option>
                 <option value="it">IT &amp; Software</option>
-                <option value="corporate">Corporate</option>
                 <option value="custom">Custom</option>
+                <option value="other">Other</option>
               </select>
             </div>
             <div>
@@ -345,7 +549,7 @@ export default function Settings({ onNotify }) {
                 disabled={!canEdit}
                 value={orgForm.org_type}
                 onChange={(e) => setOrgForm((p) => ({ ...p, org_type: e.target.value }))}
-                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
               />
             </div>
             <div>
@@ -357,7 +561,7 @@ export default function Settings({ onNotify }) {
                 disabled={!canEdit}
                 value={orgForm.timezone}
                 onChange={(e) => setOrgForm((p) => ({ ...p, timezone: e.target.value }))}
-                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
               >
                 <option value="Asia/Kolkata">Asia/Kolkata</option>
                 <option value="UTC">UTC</option>
@@ -422,7 +626,7 @@ export default function Settings({ onNotify }) {
                     setSavedNotice("");
                     setThreshold(e.target.value);
                   }}
-                  className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink tabular-nums disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink tabular-nums disabled:bg-surface-muted/50 focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
                 />
               </div>
               <p className="text-xs text-ink-muted max-w-md">
@@ -472,7 +676,7 @@ export default function Settings({ onNotify }) {
                           onChange={(e) =>
                             handleItemChange(row.category, "sla_hours", Number(e.target.value))
                           }
-                          className="w-24 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-sm text-ink tabular-nums disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                          className="w-24 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-sm text-ink tabular-nums disabled:bg-surface-muted/50 focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
                         />
                       </td>
                       <td className="py-3 px-3">
@@ -490,7 +694,7 @@ export default function Settings({ onNotify }) {
                               Number(e.target.value)
                             )
                           }
-                          className="w-28 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-sm text-ink tabular-nums disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                          className="w-28 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-sm text-ink tabular-nums disabled:bg-surface-muted/50 focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
                         />
                       </td>
                       <td className="py-3 px-3">
@@ -522,8 +726,8 @@ export default function Settings({ onNotify }) {
           )}
 
           {savedNotice && (
-            <div className="rounded-lg border border-electric/35 bg-royal/15 px-4 py-3 text-sm text-ice flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-neon" />
+            <div className="rounded-lg border border-[#20B8C0]/35 bg-sage px-4 py-3 text-sm text-ice flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#20B8C0]" />
               <span>{savedNotice}</span>
             </div>
           )}
@@ -532,7 +736,7 @@ export default function Settings({ onNotify }) {
             <button
               type="submit"
               disabled={!canEdit || saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-50 px-5 py-2.5 text-sm font-medium text-ink transition-all"
+              className="inline-flex items-center gap-2 rounded-lg me-primary-glow disabled:opacity-50 px-5 py-2.5 text-sm font-medium text-white transition-all"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               <span>{saving ? "Saving..." : "Save Settings"}</span>
@@ -545,7 +749,7 @@ export default function Settings({ onNotify }) {
         <section className="me-card rounded-xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-neon" />
+              <Layers className="h-4 w-4 text-[#20B8C0]" />
               <div>
                 <h2 className="text-base font-semibold text-ink">
                   Industry Profile &amp; Preset Templates
@@ -569,13 +773,13 @@ export default function Settings({ onNotify }) {
                   className={`text-left rounded-xl border p-3.5 transition-all disabled:opacity-75 ${
                     selected
                       ? "me-selected"
-                      : "border-line bg-nav hover:border-electric/45"
+                      : "border-line bg-canvas hover:border-[#20B8C0]/50"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-ink">{prof.label}</span>
                     {selected && (
-                      <span className="rounded-full bg-royal border border-neon/40 px-2 py-0.5 text-[10px] font-medium text-ink">
+                      <span className="rounded-full bg-[#20B8C0] px-2 py-0.5 text-[10px] font-medium text-white">
                         Selected
                       </span>
                     )}
@@ -618,7 +822,7 @@ export default function Settings({ onNotify }) {
                 type="button"
                 disabled={applyingIndustry}
                 onClick={handleApplyIndustry}
-                className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-60 px-4 py-2 text-xs font-medium text-ink transition-all"
+                className="inline-flex items-center gap-2 rounded-lg me-primary-glow disabled:opacity-60 px-4 py-2 text-xs font-medium text-white transition-all"
               >
                 {applyingIndustry ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 <span>{applyingIndustry ? "Applying..." : "Apply Industry Profile"}</span>
@@ -655,7 +859,7 @@ export default function Settings({ onNotify }) {
                 value={criticalKeywords}
                 onChange={(e) => setCriticalKeywords(e.target.value)}
                 placeholder="e.g. sev-0, code blue, platinum tier"
-                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
               />
             </div>
             <div>
@@ -669,7 +873,7 @@ export default function Settings({ onNotify }) {
                 value={highKeywords}
                 onChange={(e) => setHighKeywords(e.target.value)}
                 placeholder="e.g. sla breach, vip escalation"
-                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
               />
             </div>
           </div>
@@ -706,7 +910,7 @@ export default function Settings({ onNotify }) {
                     )
                   }
                   placeholder="Rule label (e.g. VIP Outage)"
-                  className="sm:col-span-4 rounded-lg border border-line bg-nav px-3 py-1.5 text-xs text-ink"
+                  className="sm:col-span-4 rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink"
                 />
                 <select
                   disabled={!canEdit}
@@ -718,7 +922,7 @@ export default function Settings({ onNotify }) {
                       )
                     )
                   }
-                  className="sm:col-span-3 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-xs text-ink"
+                  className="sm:col-span-3 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink"
                 >
                   <option value="bug_report">Maps to: Bug Report</option>
                   <option value="refund_request">Maps to: Refund Request</option>
@@ -737,7 +941,7 @@ export default function Settings({ onNotify }) {
                     )
                   }
                   placeholder="Keywords (comma-separated)"
-                  className="sm:col-span-4 rounded-lg border border-line bg-nav px-3 py-1.5 text-xs text-ink"
+                  className="sm:col-span-4 rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink"
                 />
                 {canEdit && (
                   <button
@@ -785,7 +989,7 @@ export default function Settings({ onNotify }) {
                       prev.map((r, i) => (i === idx ? { ...r, match_category: e.target.value } : r))
                     )
                   }
-                  className="sm:col-span-4 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-xs text-ink"
+                  className="sm:col-span-4 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink"
                 >
                   <option value="bug_report">Category: Bug Report</option>
                   <option value="refund_request">Category: Refund Request</option>
@@ -799,7 +1003,7 @@ export default function Settings({ onNotify }) {
                       prev.map((r, i) => (i === idx ? { ...r, match_urgency: e.target.value } : r))
                     )
                   }
-                  className="sm:col-span-3 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-xs text-ink"
+                  className="sm:col-span-3 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink"
                 >
                   <option value="any">Urgency: Any</option>
                   <option value="critical">Urgency: Critical</option>
@@ -816,7 +1020,7 @@ export default function Settings({ onNotify }) {
                     )
                   }
                   placeholder="Target Queue (e.g. Tier-2 Billing)"
-                  className="sm:col-span-4 rounded-lg border border-line bg-nav px-3 py-1.5 text-xs text-ink"
+                  className="sm:col-span-4 rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink"
                 />
                 {canEdit && (
                   <button
@@ -839,7 +1043,7 @@ export default function Settings({ onNotify }) {
               <button
                 type="submit"
                 disabled={savingCustom}
-                className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-50 px-4 py-2 text-xs font-medium text-ink transition-all"
+                className="inline-flex items-center gap-2 rounded-lg me-primary-glow disabled:opacity-50 px-4 py-2 text-xs font-medium text-white transition-all"
               >
                 {savingCustom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 <span>{savingCustom ? "Saving Rules..." : "Save Custom Rules"}</span>

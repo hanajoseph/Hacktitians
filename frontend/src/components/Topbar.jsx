@@ -8,11 +8,15 @@ import {
   LogOut,
   Mail,
   Menu,
+  Moon,
   Search,
+  Sun,
   UserCheck,
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
+import { searchGlobalWorkspace } from "../services/api";
 
 const ROUTE_LABELS = {
   "/": "Overview",
@@ -59,12 +63,16 @@ function getBreadcrumbs(pathname) {
 
 export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
   const [query, setQuery] = useState("");
+  const [searchResults, setSearchResults] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const searchRef = useRef(null);
   const { user, organization, logout } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const crumbs = getBreadcrumbs(location.pathname);
   const tz = organization?.timezone || "Asia/Kolkata";
   const tzLabel = tz === "Asia/Kolkata" ? "IST" : tz;
@@ -80,6 +88,36 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
+    }
+    let active = true;
+    setSearching(true);
+    const timer = setTimeout(() => {
+      searchGlobalWorkspace(trimmed, 5)
+        .then((res) => {
+          if (active) {
+            setSearchResults(res);
+            setSearchOpen(true);
+          }
+        })
+        .catch(() => {
+          if (active) setSearchResults(null);
+        })
+        .finally(() => {
+          if (active) setSearching(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
   async function handleLogout() {
     await logout();
     navigate("/login", { replace: true });
@@ -87,6 +125,7 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
 
   function handleSearchSubmit(e) {
     e.preventDefault();
+    setSearchOpen(false);
     const trimmed = query.trim();
     if (trimmed) {
       navigate(`/inbox?q=${encodeURIComponent(trimmed)}`);
@@ -97,54 +136,126 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
 
   return (
     <>
-      <header className="sticky top-0 z-30 bg-nav/90 backdrop-blur-md border-b border-electric/20 px-4 sm:px-6 py-3">
+      <header className="sticky top-0 z-30 bg-[#101B2D] text-[#F7F8FA] border-b border-white/10 px-4 sm:px-6 py-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={onMenuClick}
               aria-label="Open navigation menu"
-              className="lg:hidden rounded-lg border border-line bg-surface p-2 text-ink hover:border-electric/50"
+              className="lg:hidden rounded-lg border border-white/15 bg-[#182740] p-2 text-[#F7F8FA] hover:border-[#20B8C0]"
             >
               <Menu className="h-5 w-5" />
             </button>
 
             <div className="flex lg:hidden items-center gap-2 shrink-0">
-              <div className="h-8 w-8 rounded-lg bg-royal flex items-center justify-center text-ink shadow-[0_0_12px_rgba(22,139,255,0.3)]">
+              <div className="h-8 w-8 rounded-lg bg-[#20B8C0] flex items-center justify-center text-[#101B2D] shadow-sm">
                 <Mail className="h-4 w-4" />
               </div>
-              <span className="font-semibold text-ink">MailPilot</span>
+              <span className="font-semibold text-[#F7F8FA]">MailPilot</span>
             </div>
 
-            <form onSubmit={handleSearchSubmit} className="hidden sm:flex items-center flex-1 max-w-md">
+            <form onSubmit={handleSearchSubmit} className="hidden sm:flex items-center flex-1 max-w-md relative">
               <label htmlFor="global-search" className="sr-only">
                 Search emails and tickets
               </label>
               <div className="relative w-full">
-                <Search className="h-4 w-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="h-4 w-4 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   ref={searchRef}
                   id="global-search"
                   type="search"
                   value={query}
+                  onFocus={() => query.trim() && setSearchOpen(true)}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search inbox, tickets, or IDs..."
-                  className="w-full rounded-xl border border-electric/25 bg-surface/75 pl-9 pr-14 py-1.5 text-sm text-ink placeholder:text-ink-muted focus:bg-surface focus:border-neon focus:shadow-[0_0_16px_rgba(22,139,255,0.22)] focus:outline-none transition-all"
+                  placeholder="Search emails, tickets, order IDs..."
+                  className="w-full rounded-xl border border-white/15 bg-[#182740] pl-9 pr-14 py-1.5 text-sm text-[#F7F8FA] placeholder:text-slate-300 focus:bg-[#101B2D] focus:border-[#20B8C0] focus:outline-none transition-colors"
                 />
-                <kbd className="pointer-events-none hidden md:inline-flex items-center gap-0.5 rounded-md border border-electric/25 bg-nav px-1.5 py-0.5 text-[10px] font-medium text-ice absolute right-2 top-1/2 -translate-y-1/2">
+                <kbd className="pointer-events-none hidden md:inline-flex items-center gap-0.5 rounded-md border border-white/15 bg-[#101B2D] px-1.5 py-0.5 text-[10px] font-medium text-slate-300 absolute right-2 top-1/2 -translate-y-1/2">
                   ⌘K
                 </kbd>
               </div>
+              {searchOpen && query.trim() && (
+                <div className="absolute left-0 right-0 top-full mt-2 rounded-xl border border-line bg-surface text-ink shadow-xl z-50 p-3 space-y-2.5 max-h-96 overflow-y-auto">
+                  <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                    <span>{searching ? "Searching workspace..." : `Results for "${query.trim()}"`}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSearchOpen(false)}
+                      className="text-xs text-ink-muted hover:text-ink"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {!searching && searchResults && (
+                    <>
+                      {searchResults.tickets?.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                            Support Tickets ({searchResults.tickets.length})
+                          </div>
+                          {searchResults.tickets.map((t) => (
+                            <button
+                              key={`t-${t.id}`}
+                              type="button"
+                              onClick={() => {
+                                setSearchOpen(false);
+                                navigate(`/tickets/${t.id}`);
+                              }}
+                              className="w-full text-left rounded-lg px-2.5 py-1.5 hover:bg-canvas transition-colors text-xs"
+                            >
+                              <div className="font-semibold text-[#0E7C82]">
+                                {t.ticket_number} · {t.subject}
+                              </div>
+                              <div className="text-[11px] text-ink-muted truncate">
+                                {t.customer_email} {t.order_id ? `· ${t.order_id}` : ""}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {searchResults.emails?.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                            Emails ({searchResults.emails.length})
+                          </div>
+                          {searchResults.emails.map((em) => (
+                            <button
+                              key={`e-${em.id}`}
+                              type="button"
+                              onClick={() => {
+                                setSearchOpen(false);
+                                navigate(`/inbox?q=${encodeURIComponent(em.subject)}`);
+                              }}
+                              className="w-full text-left rounded-lg px-2.5 py-1.5 hover:bg-canvas transition-colors text-xs"
+                            >
+                              <div className="font-medium text-ink truncate">{em.subject}</div>
+                              <div className="text-[11px] text-ink-muted truncate">
+                                {em.sender_email} · {em.email_category || em.urgency}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {!searchResults.tickets?.length && !searchResults.emails?.length && (
+                        <div className="py-2 text-xs text-ink-muted text-center">
+                          No matching emails or tickets found.
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </form>
 
-            <nav aria-label="Breadcrumb" className="hidden xl:flex items-center gap-1.5 text-xs text-ink-muted shrink-0">
-              <Link to="/" className="hover:text-ink font-medium">
+            <nav aria-label="Breadcrumb" className="hidden xl:flex items-center gap-1.5 text-xs text-slate-300 shrink-0">
+              <Link to="/" className="hover:text-white font-medium">
                 MailPilot
               </Link>
               {crumbs.map((c) => (
                 <span key={c.to} className="inline-flex items-center gap-1.5">
-                  <ChevronRight className="h-3.5 w-3.5" />
-                  <Link to={c.to} className="text-ice font-semibold">
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                  <Link to={c.to} className="text-[#20B8C0] font-semibold">
                     {c.label}
                   </Link>
                 </span>
@@ -153,16 +264,26 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="hidden md:flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink tabular-nums">
-              <Calendar className="h-3.5 w-3.5 text-neon" />
+            <div className="hidden md:flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#182740] px-2.5 py-1.5 text-xs font-medium text-[#F7F8FA] tabular-nums">
+              <Calendar className="h-3.5 w-3.5 text-[#20B8C0]" />
               <span>{formatWorkspaceDate(tz)} ({tzLabel})</span>
             </div>
 
             <button
               type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              className="rounded-lg border border-white/15 bg-[#182740] p-2 text-slate-200 hover:border-[#20B8C0] hover:text-white transition-colors"
+            >
+              {isDark ? <Sun className="h-4 w-4 text-[#20B8C0]" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setHelpOpen(true)}
               aria-label="Open quick help"
-              className="rounded-lg border border-line bg-surface p-2 text-ice hover:border-electric/50 hover:text-ink transition-colors"
+              className="rounded-lg border border-white/15 bg-[#182740] p-2 text-slate-200 hover:border-[#20B8C0] hover:text-white transition-colors"
             >
               <HelpCircle className="h-4 w-4" />
             </button>
@@ -173,13 +294,13 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
                 onClick={() => setNotifOpen((prev) => !prev)}
                 aria-label="Toggle notifications"
                 aria-expanded={notifOpen}
-                className="relative rounded-lg border border-line bg-surface p-2 text-ice hover:border-electric/50 hover:text-ink transition-colors"
+                className="relative rounded-lg border border-white/15 bg-[#182740] p-2 text-slate-200 hover:border-[#20B8C0] hover:text-white transition-colors"
               >
                 <Bell className="h-4 w-4" />
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-electric/35 bg-surface p-4 shadow-[0_12px_32px_rgba(3,9,22,0.8)] z-40">
+                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-line bg-surface p-4 text-ink shadow-lg z-40">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                       System Status
@@ -187,7 +308,7 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
                     <button
                       type="button"
                       onClick={onCheckHealth}
-                      className="text-xs font-medium text-ice hover:text-neon"
+                      className="text-xs font-medium text-ice hover:text-[#20B8C0]"
                     >
                       Refresh
                     </button>
@@ -201,15 +322,15 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
               )}
             </div>
 
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1">
-              <div className="h-6 w-6 rounded-full bg-royal border border-neon/40 flex items-center justify-center text-ink shrink-0 shadow-[0_0_10px_rgba(22,139,255,0.28)]">
+            <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-[#182740] px-2.5 py-1">
+              <div className="h-6 w-6 rounded-full bg-[#20B8C0] flex items-center justify-center text-[#101B2D] shrink-0">
                 <UserCheck className="h-3.5 w-3.5" />
               </div>
               <div className="hidden sm:block leading-tight">
-                <div className="text-xs font-medium text-ink truncate max-w-[120px]">
+                <div className="text-xs font-medium text-[#F7F8FA] truncate max-w-[120px]">
                   {user?.full_name || "Workspace User"}
                 </div>
-                <div className="text-[10px] text-ink-muted">
+                <div className="text-[10px] text-slate-300">
                   {ROLE_LABELS[user?.role] || user?.role || "Member"}
                 </div>
               </div>
@@ -218,7 +339,7 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
                 onClick={handleLogout}
                 aria-label="Sign out"
                 title="Sign out"
-                className="ml-1 rounded p-1 text-ink-muted hover:text-[#EF4444] hover:bg-[#EF4444]/15 transition-colors"
+                className="ml-1 rounded p-1 text-slate-300 hover:text-[#F87171] hover:bg-white/10 transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5" />
               </button>
@@ -229,12 +350,12 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
 
       {helpOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#101B2D]/55 backdrop-blur-sm p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="help-dialog-title"
         >
-          <div className="w-full max-w-md rounded-xl bg-surface border border-electric/35 shadow-[0_16px_40px_rgba(3,9,22,0.85)] p-6 space-y-3">
+          <div className="w-full max-w-md rounded-xl bg-surface border border-line shadow-xl p-6 space-y-3">
             <div className="flex items-center justify-between">
               <h2 id="help-dialog-title" className="text-base font-semibold text-ink">
                 MailPilot Quick Guide

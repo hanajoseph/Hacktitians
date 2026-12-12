@@ -80,12 +80,20 @@ def test_analytics_updates_dynamically_on_ingest_duplicate_followup_and_resolve(
 
     ov1 = client.get("/api/analytics/overview").json()
     assert ov1["total_emails"] == 3
+    assert ov1["unread_emails"] == 3
+    assert "important_emails" in ov1
+    assert "critical_emails" in ov1
+    assert "spam_emails" in ov1
+    assert "needs_review_emails" in ov1
     assert ov1["total_tickets"] == 2
     assert ov1["open_tickets"] == 2
     assert ov1["resolved_tickets"] == 0
     assert ov1["critical_tickets"] == 1
+    assert "high_priority_tickets" in ov1
+    assert "active_incidents" in ov1
     assert ov1["duplicates_prevented"] == 1
     assert ov1["merged_followups"] == 1
+    assert sum(item["count"] for item in ov1["sentiment_distribution"]) == 3
 
     # Resolve bug ticket -> metrics must update immediately
     client.post(f"/api/tickets/{bug_ticket_id}/resolve", json={})

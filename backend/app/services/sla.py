@@ -1,4 +1,4 @@
-"""Timezone-aware SLA deadline, dynamic countdown, and escalation engine (TASK-10)."""
+"""Timezone-aware SLA deadline, 75% escalation, dynamic countdown, and time simulator (Stage 7)."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -6,8 +6,8 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from app.models import Activity, Settings, Ticket
-from app.services.sentiment import bump_urgency, max_urgency
+from app.models import Activity, Organization, Settings, Ticket
+from app.services.sentiment import URGENCY_ORDER, bump_urgency, max_urgency
 
 UTC = timezone.utc
 IST = ZoneInfo("Asia/Kolkata")
@@ -22,7 +22,7 @@ DEFAULT_POLICY_KEY_BY_CATEGORY = {
 
 @dataclass(frozen=True)
 class SLAState:
-    """Computed SLA status and remaining time relative to current UTC time."""
+    """Computed SLA status, elapsed metrics, escalation flag, and remaining countdown."""
 
     sla_status: str  # on_track | approaching | overdue | resolved | no_sla
     remaining_seconds: int | None
@@ -30,6 +30,10 @@ class SLAState:
     deadline_ist: str | None
     created_at_ist: str
     resolved_at_ist: str | None
+    elapsed_seconds: int | None = None
+    total_seconds: int | None = None
+    elapsed_percent: float | None = None
+    escalation_triggered: bool = False
 
 
 def as_utc(dt: datetime | None) -> datetime | None:
@@ -66,6 +70,24 @@ def format_duration(total_seconds: int) -> str:
     return " ".join(parts[:2])
 
 
+def get_simulation_offset_hours(org: Organization | None) -> int:
+    """Read controlled SLA simulation clock offset (0 when operating in live mode)."""
+    if org is None or not isinstance(org.custom_config, dict):
+        return 0
+    try:
+        val = int(org.custom_config.get("sla_sim_offset_hours") or 0)
+        return max(0, min(val, 240))
+    except (TypeError, ValueError):
+        return 0
+
+
+def get_effective_now(org: Organization | None = None, *, base_now: datetime | None = None) -> datetime:
+    """Return current UTC timestamp shifted by controlled simulation offset when active."""
+    anchor = as_utc(base_now) or datetime.now(UTC)
+    offset = get_simulation_offset_hours(org)
+    return anchor + timedelta(hours=offset) if offset > 0 else anchor
+
+
 def load_settings_map(
     db: Session,
     organization_id: int | None = None,
@@ -100,7 +122,7 @@ def calculate_sla_deadline(
     urgency: str,
     settings_map: dict[str, Settings],
 ) -> datetime | None:
-    """Calculate UTC SLA deadline from creation timestamp and active policy."""
+    """Calculate UTC SLA deadline from original email timestamp and active policy."""
     if category == "spam":
         return None
     policy = resolve_policy_for_ticket(category, urgency, settings_map)
@@ -120,9 +142,10 @@ def compute_sla_state(
     *,
     now: datetime | None = None,
 ) -> SLAState:
-    """Compute live SLA status and countdown from current time without storing static strings."""
+    """Compute live SLA status, 75% escalation state, and countdown dynamically."""
     current_utc = as_utc(now) or datetime.now(UTC)
-    created_ist = format_ist(ticket.created_at) or ""
+    created_utc = as_utc(ticket.created_at)
+    created_ist = format_ist(created_utc) or ""
     deadline_utc = as_utc(ticket.sla_deadline)
     deadline_ist = format_ist(deadline_utc)
     resolved_ist = format_ist(ticket.resolved_at)
@@ -135,9 +158,13 @@ def compute_sla_state(
             deadline_ist=deadline_ist,
             created_at_ist=created_ist,
             resolved_at_ist=resolved_ist,
+            elapsed_seconds=None,
+            total_seconds=None,
+            elapsed_percent=None,
+            escalation_triggered=False,
         )
 
-    if ticket.category == "spam" or deadline_utc is None:
+    if ticket.category == "spam" or deadline_utc is None or created_utc is None:
         return SLAState(
             sla_status="no_sla",
             remaining_seconds=None,
@@ -145,12 +172,20 @@ def compute_sla_state(
             deadline_ist=None,
             created_at_ist=created_ist,
             resolved_at_ist=None,
+            elapsed_seconds=None,
+            total_seconds=None,
+            elapsed_percent=None,
+            escalation_triggered=False,
         )
 
     policy = resolve_policy_for_ticket(ticket.category, ticket.urgency, settings_map)
     warning_minutes = policy.warning_minutes if policy is not None else 120
 
+    total_seconds = max(1, int((deadline_utc - created_utc).total_seconds()))
+    elapsed_seconds = max(0, int((current_utc - created_utc).total_seconds()))
+    elapsed_percent = round((elapsed_seconds / total_seconds) * 100.0, 1)
     delta_seconds = int((deadline_utc - current_utc).total_seconds())
+
     if delta_seconds <= 0:
         overdue_by = format_duration(abs(delta_seconds))
         return SLAState(
@@ -160,9 +195,13 @@ def compute_sla_state(
             deadline_ist=deadline_ist,
             created_at_ist=created_ist,
             resolved_at_ist=None,
+            elapsed_seconds=elapsed_seconds,
+            total_seconds=total_seconds,
+            elapsed_percent=elapsed_percent,
+            escalation_triggered=True,
         )
 
-    if delta_seconds <= warning_minutes * 60:
+    if delta_seconds <= warning_minutes * 60 or elapsed_percent >= 75.0:
         return SLAState(
             sla_status="approaching",
             remaining_seconds=delta_seconds,
@@ -170,6 +209,10 @@ def compute_sla_state(
             deadline_ist=deadline_ist,
             created_at_ist=created_ist,
             resolved_at_ist=None,
+            elapsed_seconds=elapsed_seconds,
+            total_seconds=total_seconds,
+            elapsed_percent=elapsed_percent,
+            escalation_triggered=True,
         )
 
     return SLAState(
@@ -179,7 +222,81 @@ def compute_sla_state(
         deadline_ist=deadline_ist,
         created_at_ist=created_ist,
         resolved_at_ist=None,
+        elapsed_seconds=elapsed_seconds,
+        total_seconds=total_seconds,
+        elapsed_percent=elapsed_percent,
+        escalation_triggered=False,
     )
+
+
+def compute_simulated_urgency_view(
+    ticket: Ticket,
+    sla_state: SLAState,
+    settings_map: dict[str, Settings],
+    *,
+    simulation_active: bool = False,
+) -> tuple[str, float, list[dict], bool]:
+    """Compute non-destructive effective priority, score, and Why-This-Priority factors."""
+    base_urgency = ticket.urgency
+    base_score = float(ticket.urgency_score or 40.0)
+    factors = list(ticket.urgency_factors or [])
+    is_escalated = bool(ticket.is_escalated)
+
+    if ticket.status == "resolved" or ticket.category == "spam":
+        return base_urgency, base_score, factors, is_escalated
+
+    policy = resolve_policy_for_ticket(ticket.category, ticket.urgency, settings_map)
+    auto_esc = bool(policy.auto_escalate) if policy is not None else True
+
+    eff_urgency = base_urgency
+    eff_score = base_score
+
+    if sla_state.sla_status == "overdue":
+        if simulation_active:
+            is_escalated = True
+        eff_score = min(100.0, max(eff_score + 20.0, 88.0))
+        factors.append(
+            {
+                "factor": f"SLA breached ({sla_state.remaining_text})",
+                "impact": "+20",
+            }
+        )
+        if simulation_active and auto_esc and not ticket.manual_priority_override:
+            eff_urgency = max_urgency(eff_urgency, "high")
+            if base_urgency == "high":
+                eff_urgency = "critical"
+    elif sla_state.sla_status == "approaching":
+        if simulation_active:
+            is_escalated = True
+        eff_score = min(100.0, eff_score + 14.0)
+        pct_text = (
+            f"{sla_state.elapsed_percent:.0f}% SLA elapsed"
+            if sla_state.elapsed_percent is not None
+            else "Approaching SLA deadline"
+        )
+        factors.append(
+            {
+                "factor": f"{pct_text} · {sla_state.remaining_text}",
+                "impact": "+14",
+            }
+        )
+        if (
+            simulation_active
+            and auto_esc
+            and not ticket.manual_priority_override
+            and eff_urgency in ("low", "medium")
+        ):
+            eff_urgency = bump_urgency(eff_urgency, 1)
+
+    if ticket.manual_priority_override:
+        factors.append(
+            {
+                "factor": f"Manual priority override locked ({ticket.urgency})",
+                "impact": "locked",
+            }
+        )
+
+    return eff_urgency, round(eff_score, 1), factors, is_escalated
 
 
 def apply_sla_escalation(
@@ -189,7 +306,7 @@ def apply_sla_escalation(
     *,
     now: datetime | None = None,
 ) -> SLAState:
-    """Escalate priority automatically when an active ticket approaches or breaches SLA."""
+    """Persist automatic SLA escalation at >=75% elapsed or breach, respecting manual priority overrides."""
     state = compute_sla_state(ticket, settings_map, now=now)
     if ticket.status == "resolved" or ticket.category == "spam":
         return state
@@ -200,17 +317,38 @@ def apply_sla_escalation(
 
     target_urgency = ticket.urgency
     if state.sla_status == "overdue":
-        target_urgency = max_urgency(ticket.urgency, "high")
-        if ticket.urgency == "high":
-            target_urgency = "critical"
-    elif state.sla_status == "approaching" and ticket.urgency in ("low", "medium"):
-        target_urgency = bump_urgency(ticket.urgency, 1)
+        if not ticket.manual_priority_override:
+            target_urgency = max_urgency(ticket.urgency, "high")
+            if ticket.urgency == "high":
+                target_urgency = "critical"
+    elif state.sla_status == "approaching" and not ticket.manual_priority_override:
+        if ticket.urgency in ("low", "medium"):
+            target_urgency = bump_urgency(ticket.urgency, 1)
+
+    changed = False
+    if state.escalation_triggered and not ticket.is_escalated:
+        ticket.is_escalated = True
+        ticket.escalated_at = as_utc(now) or datetime.now(UTC)
+        changed = True
 
     if target_urgency != ticket.urgency:
         previous = ticket.urgency
         ticket.urgency = target_urgency
+        ticket.urgency_score = min(
+            100.0,
+            max(float(ticket.urgency_score or 45.0) + 15.0, 68.0 if target_urgency == "high" else 88.0),
+        )
+        existing_factors = list(ticket.urgency_factors or [])
+        existing_factors.append(
+            {
+                "factor": f"Auto-escalated ({state.sla_status}: {state.remaining_text})",
+                "impact": "+15",
+            }
+        )
+        ticket.urgency_factors = existing_factors
         db.add(
             Activity(
+                user_id=ticket.user_id,
                 organization_id=ticket.organization_id,
                 ticket_id=ticket.id,
                 activity_type="sla_escalated",
@@ -220,6 +358,9 @@ def apply_sla_escalation(
                 ),
             )
         )
+        changed = True
+
+    if changed:
         db.commit()
         db.refresh(ticket)
         state = compute_sla_state(ticket, settings_map, now=now)

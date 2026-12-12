@@ -23,6 +23,8 @@ yarn-error.log*
 .env
 .env.local
 .env.*.local
+*.key
+.mailpilot_fernet.key
 
 # OS & Editor
 .DS_Store

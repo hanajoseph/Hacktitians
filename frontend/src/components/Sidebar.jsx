@@ -32,10 +32,9 @@ const NAV_GROUPS = [
     ],
   },
   {
-    heading: "Analytics & Admin",
+    heading: "Analytics & System",
     items: [
       { to: "/analytics", label: "Analytics", icon: BarChart3 },
-      { to: "/team", label: "Team", icon: Users },
       { to: "/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -60,25 +59,25 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
   }
 
   const navContent = (
-    <div className="flex h-full flex-col bg-nav/90 backdrop-blur-xl text-ink">
-      <div className="flex items-center justify-between px-5 py-4 border-b border-electric/15">
+    <div className="flex h-full flex-col bg-[#101B2D] text-[#F7F8FA]">
+      <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-royal to-electric border border-neon/45 flex items-center justify-center text-ink shadow-[0_0_20px_rgba(22,139,255,0.4)]">
-            <Mail className="h-4.5 w-4.5" />
+          <div className="h-9 w-9 rounded-xl bg-[#20B8C0] flex items-center justify-center text-[#101B2D] shadow-sm">
+            <Mail className="h-4 w-4" />
           </div>
           <div>
-            <div className="text-base font-semibold tracking-tight text-ink flex items-center gap-1.5">
+            <div className="text-base font-semibold tracking-tight text-[#F7F8FA] flex items-center gap-1.5">
               <span>MailPilot</span>
-              <span className="text-xs font-semibold text-neon">AI</span>
+              <span className="text-[11px] font-semibold text-[#20B8C0]">AI</span>
             </div>
-            <div className="text-[11px] font-medium text-ink-muted">Command Centre</div>
+            <div className="text-[11px] font-medium text-slate-300">Operations Desk</div>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close navigation"
-          className="lg:hidden rounded-lg p-1.5 text-ink-muted hover:bg-surface hover:text-ink"
+          className="lg:hidden rounded-lg p-1.5 text-slate-300 hover:bg-[#182740] hover:text-white"
         >
           <X className="h-5 w-5" />
         </button>
@@ -86,9 +85,9 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
 
       {/* Active Organization Workspace & Admin Switcher */}
       <div className="px-4 pt-4">
-        <div className="rounded-xl border border-electric/25 bg-surface/75 px-3 py-2.5 space-y-1 shadow-[0_6px_18px_rgba(3,9,22,0.5)]">
+        <div className="rounded-xl border border-white/10 bg-[#182740] px-3 py-2.5 space-y-1">
           <div className="flex items-center gap-2.5">
-            <Building2 className="h-4 w-4 text-neon shrink-0" />
+            <Building2 className="h-4 w-4 text-[#20B8C0] shrink-0" />
             <div className="min-w-0 flex-1">
               {canSwitchOrg ? (
                 <select
@@ -96,20 +95,20 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
                   value={organization?.id || ""}
                   disabled={switching}
                   onChange={handleOrgChange}
-                  className="w-full rounded bg-canvas text-xs font-medium text-ink border border-electric/30 px-1.5 py-1 focus:outline-none focus:border-neon disabled:opacity-60"
+                  className="w-full rounded bg-[#101B2D] text-xs font-medium text-[#F7F8FA] border border-white/15 px-1.5 py-1 focus:outline-none focus:border-[#20B8C0] disabled:opacity-60"
                 >
                   {organizations.map((org) => (
-                    <option key={org.id} value={org.id} className="bg-nav text-ink">
+                    <option key={org.id} value={org.id} className="bg-[#101B2D] text-[#F7F8FA]">
                       {org.name}
                     </option>
                   ))}
                 </select>
               ) : (
-                <div className="text-xs font-medium text-ink truncate">
+                <div className="text-xs font-medium text-[#F7F8FA] truncate">
                   {organization?.name || "MailPilot Demo Ops"}
                 </div>
               )}
-              <div className="text-[11px] text-ink-muted truncate mt-0.5 capitalize">
+              <div className="text-[11px] text-slate-300 truncate mt-0.5 capitalize">
                 {organization ? `${organization.industry} • ${organization.org_type}` : "PS01 Support Triage"}
               </div>
             </div>
@@ -120,7 +119,7 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
       <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto" aria-label="Primary Navigation">
         {NAV_GROUPS.map((group) => (
           <div key={group.heading} className="space-y-1">
-            <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-ink-muted/75">
+            <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
               {group.heading}
             </div>
             {group.items.map(({ to, label, icon: Icon, end }) => (
@@ -130,10 +129,10 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
                 end={end}
                 onClick={onClose}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
+                  `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
                     isActive
-                      ? "me-nav-active text-ink"
-                      : "text-ink-muted border border-transparent hover:bg-surface/75 hover:text-ink"
+                      ? "me-nav-active text-white"
+                      : "text-slate-300 border border-transparent hover:bg-[#182740] hover:text-white"
                   }`
                 }
               >
@@ -145,25 +144,25 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
         ))}
       </nav>
 
-      <div className="p-4 border-t border-electric/15">
-        <div className="rounded-xl bg-surface/75 border border-electric/20 px-3 py-2.5">
+      <div className="p-4 border-t border-white/10">
+        <div className="rounded-xl bg-[#182740] border border-white/10 px-3 py-2.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-ink-muted">Engine Status</span>
+            <span className="text-slate-300">Engine Status</span>
             <span
               className={`inline-flex items-center gap-1.5 font-medium ${
-                statusOnline ? "text-[#22C55E]" : "text-[#FACC15]"
+                statusOnline ? "text-[#20B8C0]" : "text-[#F59E0B]"
               }`}
             >
               <span
                 className={`h-2 w-2 rounded-full ${
-                  statusOnline ? "bg-[#22C55E] shadow-[0_0_8px_#22C55E]" : "bg-[#FACC15]"
+                  statusOnline ? "bg-[#20B8C0]" : "bg-[#F59E0B]"
                 }`}
               />
               {statusOnline ? "Live" : "Checking"}
             </span>
           </div>
           {apiStatus?.timezone && (
-            <div className="mt-1 text-[11px] text-ink-muted">TZ: {apiStatus.timezone}</div>
+            <div className="mt-1 text-[11px] text-slate-300">TZ: {apiStatus.timezone}</div>
           )}
         </div>
       </div>
@@ -172,18 +171,18 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
 
   return (
     <>
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-electric/20">
+      <aside className="hidden lg:block w-64 shrink-0 border-r border-[#1E2F4A]">
         <div className="sticky top-0 h-screen">{navContent}</div>
       </aside>
 
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-canvas/80 backdrop-blur-sm"
+            className="fixed inset-0 bg-[#101B2D]/60 backdrop-blur-sm"
             aria-hidden="true"
             onClick={onClose}
           />
-          <aside className="relative z-50 w-64 max-w-[80vw] h-full shadow-2xl border-r border-electric/25">
+          <aside className="relative z-50 w-64 max-w-[80vw] h-full shadow-2xl">
             {navContent}
           </aside>
         </div>

@@ -13,31 +13,50 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useTheme } from "../context/ThemeContext";
 
-/* Strict ticket urgency colors: Red = Critical & High, Yellow = Medium, Green = Low */
 const URGENCY_COLORS = {
   critical: "#EF4444",
-  high: "#EF4444",
-  medium: "#FACC15",
+  high: "#DC2626",
+  medium: "#F59E0B",
   low: "#22C55E",
 };
 
 const SLA_COLORS = {
   on_track: "#22C55E",
-  approaching: "#FACC15",
+  approaching: "#F59E0B",
   overdue: "#EF4444",
-  resolved: "#168BFF",
-  no_sla: "#94A9C4",
+  resolved: "#20B8C0",
+  no_sla: "#94A3B8",
 };
 
-const TOOLTIP_STYLE = {
-  backgroundColor: "#07152B",
-  borderColor: "rgba(50, 181, 255, 0.45)",
-  borderRadius: "0.75rem",
-  color: "#F4F8FF",
-  boxShadow: "0 10px 28px rgba(3, 9, 22, 0.8)",
-  fontSize: "12px",
-};
+function useChartPalette() {
+  const { isDark } = useTheme();
+  return {
+    isDark,
+    gridStroke: isDark ? "#283A58" : "#DDE3EB",
+    axisFill: isDark ? "#94A3B8" : "#5C6B80",
+    navyStroke: isDark ? "#CBD5E1" : "#101B2D",
+    pieStroke: isDark ? "#101B2D" : "#FFFFFF",
+    tooltipStyle: isDark
+      ? {
+          backgroundColor: "#101B2D",
+          borderColor: "#283A58",
+          borderRadius: "0.75rem",
+          color: "#F7F8FA",
+          boxShadow: "0 10px 28px rgba(6, 12, 22, 0.7)",
+          fontSize: "12px",
+        }
+      : {
+          backgroundColor: "#FFFFFF",
+          borderColor: "#DDE3EB",
+          borderRadius: "0.75rem",
+          color: "#101B2D",
+          boxShadow: "0 8px 24px rgba(16, 27, 45, 0.1)",
+          fontSize: "12px",
+        },
+  };
+}
 
 export function ChartCard({ title, subtitle, headerRight, children, emptyMessage }) {
   return (
@@ -52,8 +71,8 @@ export function ChartCard({ title, subtitle, headerRight, children, emptyMessage
       {children ? (
         <div className="flex-1 min-h-[220px]">{children}</div>
       ) : (
-        <div className="flex-1 min-h-[180px] rounded-lg border border-dashed border-line bg-nav/60 flex flex-col items-center justify-center p-4 text-center">
-          <BarChart3 className="h-5 w-5 text-ice" />
+        <div className="flex-1 min-h-[180px] rounded-lg border border-dashed border-line bg-canvas flex flex-col items-center justify-center p-4 text-center">
+          <BarChart3 className="h-5 w-5 text-[#20B8C0]" />
           <p className="mt-2 text-xs text-ink-muted max-w-xs">
             {emptyMessage || "Chart data will render here once backend records exist."}
           </p>
@@ -64,38 +83,39 @@ export function ChartCard({ title, subtitle, headerRight, children, emptyMessage
 }
 
 export function EmailVolumeChart({ data }) {
+  const { gridStroke, axisFill, navyStroke, tooltipStyle } = useChartPalette();
   if (!data || data.length === 0) return null;
   return (
     <ResponsiveContainer width="100%" height={240}>
       <AreaChart data={data} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
         <defs>
-          <linearGradient id="meEmailFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="#32B5FF" stopOpacity={0.42} />
-            <stop offset="95%" stopColor="#1265D8" stopOpacity={0.02} />
+          <linearGradient id="mpTealFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="#20B8C0" stopOpacity={0.28} />
+            <stop offset="95%" stopColor="#20B8C0" stopOpacity={0.02} />
           </linearGradient>
-          <linearGradient id="meTicketFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="#168BFF" stopOpacity={0.38} />
-            <stop offset="95%" stopColor="#07152B" stopOpacity={0.02} />
+          <linearGradient id="mpNavyFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor={navyStroke} stopOpacity={0.16} />
+            <stop offset="95%" stopColor={navyStroke} stopOpacity={0.02} />
           </linearGradient>
         </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="rgba(27, 59, 107, 0.7)" vertical={false} />
-        <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#94A9C4" }} axisLine={false} tickLine={false} />
-        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#94A9C4" }} axisLine={false} tickLine={false} />
-        <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={{ color: "#8BCBFF" }} />
+        <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+        <XAxis dataKey="date" tick={{ fontSize: 11, fill: axisFill }} axisLine={false} tickLine={false} />
+        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: axisFill }} axisLine={false} tickLine={false} />
+        <Tooltip contentStyle={tooltipStyle} />
         <Area
           type="monotone"
           dataKey="email_count"
           name="Emails"
-          stroke="#32B5FF"
-          fill="url(#meEmailFill)"
+          stroke="#20B8C0"
+          fill="url(#mpTealFill)"
           strokeWidth={2.2}
         />
         <Area
           type="monotone"
           dataKey="ticket_count"
           name="Tickets"
-          stroke="#8BCBFF"
-          fill="url(#meTicketFill)"
+          stroke={navyStroke}
+          fill="url(#mpNavyFill)"
           strokeWidth={2}
         />
       </AreaChart>
@@ -118,12 +138,12 @@ export function CategoryBreakdownBars({ data }) {
               <span className="font-medium text-ink truncate">{row.label}</span>
               <span className="text-ink-muted tabular-nums shrink-0">
                 <strong className="text-ink">{row.email_count}</strong> emails ·{" "}
-                <span className="text-ice">{row.ticket_count}</span> tickets
+                <span className="text-ice font-medium">{row.ticket_count}</span> tickets
               </span>
             </div>
-            <div className="h-2 w-full rounded-full bg-nav border border-electric/15 overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-surface-muted overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#1265D8] via-[#168BFF] to-[#32B5FF] shadow-[0_0_10px_rgba(50,181,255,0.45)] transition-all"
+                className="h-full rounded-full bg-[#20B8C0] transition-all"
                 style={{ width: `${row.email_count > 0 ? Math.max(6, pct) : 0}%` }}
               />
             </div>
@@ -135,24 +155,26 @@ export function CategoryBreakdownBars({ data }) {
 }
 
 export function CategoryDistributionChart({ data }) {
+  const { gridStroke, axisFill, navyStroke, tooltipStyle } = useChartPalette();
   if (!data || data.every((d) => d.ticket_count === 0 && d.email_count === 0)) {
     return null;
   }
   return (
     <ResponsiveContainer width="100%" height={230}>
       <BarChart data={data} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="rgba(27, 59, 107, 0.7)" vertical={false} />
-        <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94A9C4" }} axisLine={false} tickLine={false} />
-        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#94A9C4" }} axisLine={false} tickLine={false} />
-        <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={{ color: "#8BCBFF" }} />
-        <Bar dataKey="email_count" name="Emails" fill="#8BCBFF" radius={[4, 4, 0, 0]} />
-        <Bar dataKey="ticket_count" name="Tickets" fill="#168BFF" radius={[4, 4, 0, 0]} />
+        <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+        <XAxis dataKey="label" tick={{ fontSize: 11, fill: axisFill }} axisLine={false} tickLine={false} />
+        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: axisFill }} axisLine={false} tickLine={false} />
+        <Tooltip contentStyle={tooltipStyle} />
+        <Bar dataKey="email_count" name="Emails" fill={navyStroke} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="ticket_count" name="Tickets" fill="#20B8C0" radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );
 }
 
 export function UrgencyDistributionChart({ data }) {
+  const { pieStroke, tooltipStyle } = useChartPalette();
   const nonZero = (data || []).filter((d) => d.ticket_count > 0);
   if (nonZero.length === 0) return null;
   const totalTickets = nonZero.reduce((acc, item) => acc + (item.ticket_count || 0), 0);
@@ -171,17 +193,17 @@ export function UrgencyDistributionChart({ data }) {
               innerRadius={58}
               outerRadius={84}
               paddingAngle={3}
-              stroke="#07152B"
+              stroke={pieStroke}
               strokeWidth={2}
             >
               {nonZero.map((entry) => (
                 <Cell
                   key={entry.urgency}
-                  fill={URGENCY_COLORS[entry.urgency] || "#94A9C4"}
+                  fill={URGENCY_COLORS[entry.urgency] || "#64748B"}
                 />
               ))}
             </Pie>
-            <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={{ color: "#F4F8FF" }} />
+            <Tooltip contentStyle={tooltipStyle} />
           </PieChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -196,11 +218,11 @@ export function UrgencyDistributionChart({ data }) {
         {(data || []).map((entry) => {
           const pct =
             totalTickets > 0 ? Math.round(((entry.ticket_count || 0) / totalTickets) * 100) : 0;
-          const color = URGENCY_COLORS[entry.urgency] || "#94A9C4";
+          const color = URGENCY_COLORS[entry.urgency] || "#64748B";
           return (
             <div
               key={entry.urgency}
-              className="flex items-center justify-between gap-2 rounded-lg border border-line/70 bg-nav/60 px-3 py-2 text-xs"
+              className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-xs"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <span
@@ -222,19 +244,20 @@ export function UrgencyDistributionChart({ data }) {
 }
 
 export function SlaPerformanceChart({ data }) {
+  const { gridStroke, axisFill, tooltipStyle } = useChartPalette();
   if (!data || data.every((d) => d.count === 0)) return null;
   return (
     <ResponsiveContainer width="100%" height={220}>
       <BarChart data={data} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="rgba(27, 59, 107, 0.7)" vertical={false} />
-        <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94A9C4" }} axisLine={false} tickLine={false} />
-        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#94A9C4" }} axisLine={false} tickLine={false} />
-        <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={{ color: "#F4F8FF" }} />
+        <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+        <XAxis dataKey="label" tick={{ fontSize: 11, fill: axisFill }} axisLine={false} tickLine={false} />
+        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: axisFill }} axisLine={false} tickLine={false} />
+        <Tooltip contentStyle={tooltipStyle} />
         <Bar dataKey="count" name="Tickets" radius={[4, 4, 0, 0]}>
           {data.map((entry) => (
             <Cell
               key={entry.sla_status}
-              fill={SLA_COLORS[entry.sla_status] || "#94A9C4"}
+              fill={SLA_COLORS[entry.sla_status] || "#64748B"}
             />
           ))}
         </Bar>

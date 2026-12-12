@@ -1,42 +1,50 @@
 """Email ingestion, bulk CSV/JSON upload, sample inbox, and retrieval routes."""
 
+from datetime import datetime, timedelta, timezone
 import csv
-from datetime import timedelta
 import io
 import json
+import math
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from pydantic import ValidationError
-from sqlalchemy import func, or_
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db, utc_now
-from app.models import Activity, Email, Organization, Ticket, User, UserSession
+from app.models import Activity, AuditLog, Email, Organization, Ticket, User, UserSession
 from app.routes.tickets import serialize_ticket_summary
 from app.schemas import (
+    BulkEmailReadRequest,
     BulkPreviewResponse,
     BulkPreviewRow,
     BulkUploadFailure,
     BulkUploadResponse,
     DemoResetRequest,
+    EmailFeedResponse,
     EmailIngestRequest,
     EmailIngestResponse,
+    EmailOverrideUpdateRequest,
+    EmailReadStateRequest,
     EmailResponse,
     ensure_utc,
 )
 from app.services.auth import get_current_context, require_roles
 from app.services.classifier import classify_email
 from app.services.duplicate import (
+    clean_email_body,
     compute_body_hash,
     compute_dedup_key,
     find_duplicate_email,
     normalize_subject,
 )
+from app.services.email_intelligence import classify_email_intelligence
 from app.services.extractor import extract_email_info
 from app.services.industry_profiles import get_industry_profile, normalize_custom_config
-from app.services.sentiment import analyze_urgency_and_sentiment, max_urgency
+from app.services.outage_detector import detect_and_update_incidents
+from app.services.sentiment import analyze_urgency_and_sentiment, compute_email_flags, max_urgency
 from app.services.sla import as_utc, calculate_sla_deadline, format_ist, load_settings_map
 from app.services.threading import find_matching_ticket
 
@@ -47,6 +55,8 @@ SAMPLE_DATA_DIR = REPO_ROOT / "sample_data"
 SAMPLE_JSON_PATH = SAMPLE_DATA_DIR / "sample_emails.json"
 SAMPLE_DATASET_FILES = {
     "default": "sample_emails.json",
+    "personal": "sample_emails.json",
+    "other": "sample_emails.json",
     "ecommerce": "sample_emails.json",
     "custom": "sample_emails.json",
     "healthcare": "sample_emails_healthcare.json",
@@ -86,9 +96,17 @@ def process_single_email(
     payload: EmailIngestRequest,
     *,
     organization_id: int | None = None,
+    user_id: int | None = None,
+    source: str = "manual",
+    gmail_message_id: str | None = None,
+    gmail_thread_id: str | None = None,
+    recipient_email: str | None = None,
+    html_body_safe: str | None = None,
+    headers_json: dict | None = None,
 ) -> EmailIngestResponse:
     """Run the full deterministic pipeline for one validated email payload."""
-    body_hash = compute_body_hash(payload.body)
+    cleaned_body = clean_email_body(payload.body)
+    body_hash = compute_body_hash(cleaned_body)
     dedup_key = compute_dedup_key(
         payload.sender_email,
         payload.subject,
@@ -101,10 +119,13 @@ def process_single_email(
         message_id=payload.message_id,
         dedup_key=dedup_key,
         organization_id=organization_id,
+        gmail_message_id=gmail_message_id,
+        user_id=user_id,
     )
     if existing is not None:
         db.add(
             Activity(
+                user_id=user_id,
                 organization_id=organization_id,
                 ticket_id=existing.ticket_id,
                 activity_type="duplicate_prevented",
@@ -133,8 +154,15 @@ def process_single_email(
         if organization_id is not None
         else None
     )
+    user_row = (
+        db.query(User).filter(User.id == user_id).first()
+        if user_id is not None
+        else None
+    )
     industry = org.industry if org is not None else "ecommerce"
     custom_config = normalize_custom_config(org.custom_config) if org is not None else None
+    prefs = user_row.preferences if user_row and isinstance(user_row.preferences, dict) else {}
+    needs_review_threshold = float(prefs.get("needs_review_threshold", 65.0) or 65.0)
 
     classification = classify_email(
         payload.subject,
@@ -159,11 +187,26 @@ def process_single_email(
         db,
         sender_email=payload.sender_email,
         subject=clean_subject,
-        body=payload.body,
+        body=cleaned_body,
         category=classification.category,
         order_id=extracted.order_id,
         account_id=extracted.account_id,
+        gmail_thread_id=gmail_thread_id,
         organization_id=organization_id,
+    )
+    thread_context = (
+        f"{thread_match.ticket.subject}\n{thread_match.ticket.summary or ''}"
+        if thread_match is not None
+        else None
+    )
+    intel = classify_email_intelligence(
+        sender_email=payload.sender_email,
+        subject=clean_subject,
+        body=payload.body,
+        industry=industry,
+        context_text=thread_context,
+        headers_json=headers_json,
+        needs_review_threshold=needs_review_threshold,
     )
 
     followup_count_for_scoring = (
@@ -173,8 +216,15 @@ def process_single_email(
         payload.subject,
         payload.body,
         category=classification.category,
+        email_category=intel.email_category,
+        industry=industry,
         followup_count=followup_count_for_scoring,
         custom_config=custom_config,
+    )
+    email_flags = compute_email_flags(
+        email_category=intel.email_category,
+        support_category=classification.category,
+        urgency=us_result.urgency,
     )
 
     try:
@@ -182,7 +232,10 @@ def process_single_email(
             ticket = thread_match.ticket
             ticket.followup_count += 1
             previous_urgency = ticket.urgency
-            ticket.urgency = max_urgency(ticket.urgency, us_result.urgency)
+            if not ticket.manual_priority_override:
+                ticket.urgency = max_urgency(ticket.urgency, us_result.urgency)
+                ticket.urgency_score = max(float(ticket.urgency_score or 0.0), us_result.urgency_score)
+                ticket.urgency_factors = us_result.urgency_factors
             ticket.sentiment = us_result.sentiment
             ticket.updated_at = received_at
             if not ticket.customer_name and extracted.sender_name:
@@ -211,24 +264,43 @@ def process_single_email(
             db.flush()
 
             email_row = Email(
+                user_id=user_id,
                 organization_id=organization_id,
                 message_id=payload.message_id,
+                gmail_message_id=gmail_message_id,
+                gmail_thread_id=gmail_thread_id,
+                recipient_email=recipient_email,
+                html_body_safe=html_body_safe,
+                headers_json=headers_json,
+                source=source,
                 sender_name=extracted.sender_name,
                 sender_email=payload.sender_email.strip(),
                 subject=clean_subject,
                 body=payload.body,
+                cleaned_body=cleaned_body,
                 body_hash=body_hash,
                 dedup_key=dedup_key,
                 received_at=received_at,
                 category=classification.category,
-                confidence=classification.confidence,
+                email_category=intel.email_category,
+                confidence=intel.confidence,
                 urgency=us_result.urgency,
                 sentiment=us_result.sentiment,
+                flags=email_flags,
+                needs_review=intel.needs_review,
                 extracted_data=extracted.to_dict(),
                 reasoning_tags={
                     "category": classification.reasoning_tags,
                     "category_scores": classification.scores,
+                    "email_intelligence": {
+                        "email_category": intel.email_category,
+                        "confidence": intel.confidence,
+                        "needs_review": intel.needs_review,
+                        "tags": intel.reasoning_tags,
+                    },
                     "urgency": us_result.urgency_tags,
+                    "urgency_score": us_result.urgency_score,
+                    "urgency_factors": us_result.urgency_factors,
                     "sentiment": us_result.sentiment_tags,
                     **({"domain_intent": classification.domain_intent} if classification.domain_intent else {}),
                     "threading": {
@@ -250,6 +322,7 @@ def process_single_email(
             )
             db.add(
                 Activity(
+                    user_id=user_id,
                     organization_id=organization_id,
                     ticket_id=ticket.id,
                     activity_type="followup_merged",
@@ -271,6 +344,84 @@ def process_single_email(
                 ticket=serialize_ticket_summary(ticket, settings_map=settings_map),
             )
 
+        auto_create_enabled = bool(prefs.get("auto_create_tickets", True))
+        is_non_support_intel = (
+            intel.email_category in ("promotional", "personal", "notifications")
+            and classification.category not in ("bug_report", "refund_request")
+            and us_result.urgency not in ("critical", "high")
+        )
+        if not auto_create_enabled or is_non_support_intel:
+            email_row = Email(
+                user_id=user_id,
+                organization_id=organization_id,
+                message_id=payload.message_id,
+                gmail_message_id=gmail_message_id,
+                gmail_thread_id=gmail_thread_id,
+                recipient_email=recipient_email,
+                html_body_safe=html_body_safe,
+                headers_json=headers_json,
+                source=source,
+                sender_name=extracted.sender_name,
+                sender_email=payload.sender_email.strip(),
+                subject=clean_subject,
+                body=payload.body,
+                cleaned_body=cleaned_body,
+                body_hash=body_hash,
+                dedup_key=dedup_key,
+                received_at=received_at,
+                category=classification.category,
+                email_category=intel.email_category,
+                confidence=intel.confidence,
+                urgency=us_result.urgency,
+                sentiment=us_result.sentiment,
+                flags=email_flags,
+                needs_review=intel.needs_review,
+                extracted_data=extracted.to_dict(),
+                reasoning_tags={
+                    "category": classification.reasoning_tags,
+                    "category_scores": classification.scores,
+                    "email_intelligence": {
+                        "email_category": intel.email_category,
+                        "confidence": intel.confidence,
+                        "needs_review": intel.needs_review,
+                        "tags": intel.reasoning_tags,
+                    },
+                    "urgency": us_result.urgency_tags,
+                    "urgency_score": us_result.urgency_score,
+                    "urgency_factors": us_result.urgency_factors,
+                    "sentiment": us_result.sentiment_tags,
+                    **({"domain_intent": classification.domain_intent} if classification.domain_intent else {}),
+                },
+                ticket_id=None,
+                is_duplicate=False,
+            )
+            db.add(email_row)
+            db.flush()
+            db.add(
+                Activity(
+                    user_id=user_id,
+                    organization_id=organization_id,
+                    ticket_id=None,
+                    activity_type="email_stored",
+                    description=(
+                        f"Stored {intel.email_category} email #{email_row.id} in Smart Inbox "
+                        "without automatic support ticket creation."
+                    ),
+                )
+            )
+            db.commit()
+            db.refresh(email_row)
+            return EmailIngestResponse(
+                outcome="email_only",
+                is_duplicate=False,
+                message=(
+                    f"Saved {intel.email_category.replace('_', ' ')} email to Smart Inbox "
+                    "(no support ticket needed)."
+                ),
+                email=_serialize_email(email_row),
+                ticket=None,
+            )
+
         sla_deadline = calculate_sla_deadline(
             received_at,
             classification.category,
@@ -278,6 +429,7 @@ def process_single_email(
             settings_map,
         )
         ticket = Ticket(
+            user_id=user_id,
             organization_id=organization_id,
             ticket_number=_next_ticket_number(db),
             customer_email=payload.sender_email.strip(),
@@ -286,6 +438,8 @@ def process_single_email(
             normalized_subject=norm_subject,
             category=classification.category,
             urgency=us_result.urgency,
+            urgency_score=us_result.urgency_score,
+            urgency_factors=us_result.urgency_factors,
             sentiment=us_result.sentiment,
             summary=extracted.summary,
             requested_action=extracted.requested_action,
@@ -302,24 +456,43 @@ def process_single_email(
         db.flush()
 
         email_row = Email(
+            user_id=user_id,
             organization_id=organization_id,
             message_id=payload.message_id,
+            gmail_message_id=gmail_message_id,
+            gmail_thread_id=gmail_thread_id,
+            recipient_email=recipient_email,
+            html_body_safe=html_body_safe,
+            headers_json=headers_json,
+            source=source,
             sender_name=extracted.sender_name,
             sender_email=payload.sender_email.strip(),
             subject=clean_subject,
             body=payload.body,
+            cleaned_body=cleaned_body,
             body_hash=body_hash,
             dedup_key=dedup_key,
             received_at=received_at,
             category=classification.category,
-            confidence=classification.confidence,
+            email_category=intel.email_category,
+            confidence=intel.confidence,
             urgency=us_result.urgency,
             sentiment=us_result.sentiment,
+            flags=email_flags,
+            needs_review=intel.needs_review,
             extracted_data=extracted.to_dict(),
             reasoning_tags={
                 "category": classification.reasoning_tags,
                 "category_scores": classification.scores,
+                "email_intelligence": {
+                    "email_category": intel.email_category,
+                    "confidence": intel.confidence,
+                    "needs_review": intel.needs_review,
+                    "tags": intel.reasoning_tags,
+                },
                 "urgency": us_result.urgency_tags,
+                "urgency_score": us_result.urgency_score,
+                "urgency_factors": us_result.urgency_factors,
                 "sentiment": us_result.sentiment_tags,
                 **({"domain_intent": classification.domain_intent} if classification.domain_intent else {}),
             },
@@ -331,6 +504,7 @@ def process_single_email(
 
         db.add(
             Activity(
+                user_id=user_id,
                 organization_id=organization_id,
                 ticket_id=ticket.id,
                 activity_type="ticket_created",
@@ -347,6 +521,7 @@ def process_single_email(
             ):
                 db.add(
                     Activity(
+                        user_id=user_id,
                         organization_id=organization_id,
                         ticket_id=ticket.id,
                         activity_type="routing_applied",
@@ -359,6 +534,11 @@ def process_single_email(
         db.commit()
         db.refresh(email_row)
         db.refresh(ticket)
+        if organization_id is not None and ticket.category != "spam":
+            detect_and_update_incidents(
+                db, organization_id=organization_id, user_id=user_id
+            )
+            db.refresh(ticket)
     except IntegrityError:
         db.rollback()
         existing_race = find_duplicate_email(
@@ -403,11 +583,14 @@ def _process_batch(
     raw_items: list[dict],
     *,
     organization_id: int | None = None,
+    user_id: int | None = None,
+    source: str = "upload",
 ) -> BulkUploadResponse:
     """Validate and process a sequence of raw email dicts with per-row error capture."""
     created_count = 0
     followup_count = 0
     duplicate_count = 0
+    email_only_count = 0
     failures: list[BulkUploadFailure] = []
     results: list[EmailIngestResponse] = []
     base_now = utc_now()
@@ -451,7 +634,13 @@ def _process_batch(
             )
             continue
 
-        outcome_res = process_single_email(db, payload, organization_id=organization_id)
+        outcome_res = process_single_email(
+            db,
+            payload,
+            organization_id=organization_id,
+            user_id=user_id,
+            source=source,
+        )
         if (
             resolved_after is not None
             and outcome_res.outcome == "ticket_created"
@@ -467,6 +656,7 @@ def _process_batch(
                     ticket_row.updated_at = ticket_row.resolved_at
                     db.add(
                         Activity(
+                            user_id=user_id,
                             organization_id=organization_id,
                             ticket_id=ticket_row.id,
                             activity_type="ticket_resolved",
@@ -488,12 +678,15 @@ def _process_batch(
             followup_count += 1
         elif outcome_res.outcome == "duplicate":
             duplicate_count += 1
+        elif outcome_res.outcome == "email_only":
+            email_only_count += 1
 
     return BulkUploadResponse(
         total_rows=len(raw_items),
         created_count=created_count,
         followup_count=followup_count,
         duplicate_count=duplicate_count,
+        email_only_count=email_only_count,
         failed_count=len(failures),
         failures=failures,
         results=results,
@@ -512,8 +705,10 @@ def ingest_email(
     db: Session = Depends(get_db),
 ) -> EmailIngestResponse:
     """Validate, analyze, suppress duplicates, thread/create ticket, and set SLA."""
-    _, _, active_org = ctx
-    result = process_single_email(db, payload, organization_id=active_org.id)
+    user, _, active_org = ctx
+    result = process_single_email(
+        db, payload, organization_id=active_org.id, user_id=user.id, source="manual"
+    )
     if result.is_duplicate:
         response.status_code = status.HTTP_200_OK
     return result
@@ -761,9 +956,9 @@ async def upload_emails_file(
     db: Session = Depends(get_db),
 ) -> BulkUploadResponse:
     """Upload and process a CSV or JSON file of emails with per-row validation."""
-    _, _, active_org = ctx
+    user, _, active_org = ctx
     items, _, _ = await _parse_uploaded_file(file, field_mapping)
-    return _process_batch(db, items, organization_id=active_org.id)
+    return _process_batch(db, items, organization_id=active_org.id, user_id=user.id, source="upload")
 
 
 @router.post("/load-samples", response_model=BulkUploadResponse)
@@ -773,7 +968,7 @@ def load_sample_emails(
     db: Session = Depends(get_db),
 ) -> BulkUploadResponse:
     """Load synthetic sample dataset (PS01 default or industry-specific) into the active org."""
-    _, _, active_org = ctx
+    user, _, active_org = ctx
     requested = (dataset or "default").strip().lower()
     if requested == "active_industry":
         requested = get_industry_profile(active_org.industry).sample_dataset
@@ -798,7 +993,7 @@ def load_sample_emails(
             detail=f"Failed to read sample dataset: {exc}",
         ) from exc
 
-    return _process_batch(db, raw_items, organization_id=active_org.id)
+    return _process_batch(db, raw_items, organization_id=active_org.id, user_id=user.id, source="sample")
 
 
 @router.post("/reset-demo")
@@ -829,49 +1024,506 @@ def reset_demo_data(
     }
 
 
-@router.get("", response_model=list[EmailResponse])
-def list_emails(
-    category: str | None = Query(default=None),
-    urgency: str | None = Query(default=None),
-    sentiment: str | None = Query(default=None),
-    q: str | None = Query(default=None),
+@router.post("/re-evaluate")
+def trigger_email_reevaluation(
     ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
     db: Session = Depends(get_db),
-) -> list[EmailResponse]:
-    """List ingested emails in the active organization ordered newest-first."""
-    _, _, active_org = ctx
+) -> dict:
+    """Re-evaluate automatic classifications and priorities while preserving manual overrides."""
+    from app.services.reevaluate import reevaluate_emails_for_workspace
+
+    user, _, active_org = ctx
+    result = reevaluate_emails_for_workspace(db, organization=active_org, user=user)
+    return {"status": "completed", **result}
+
+
+def _parse_date_bound(raw: str | None, *, is_end: bool = False) -> datetime | None:
+    """Parse an ISO date or datetime bound into UTC (date-only end spans through 23:59:59)."""
+    if not raw or not raw.strip():
+        return None
+    cleaned = raw.strip()
+    try:
+        if len(cleaned) == 10 and cleaned[4] == "-" and cleaned[7] == "-":
+            parsed = datetime.strptime(cleaned, "%Y-%m-%d")
+            if is_end:
+                parsed = parsed.replace(hour=23, minute=59, second=59, microsecond=999999)
+            return ensure_utc(parsed)
+        dt = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
+        return ensure_utc(dt)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Invalid date filter '{raw}'. Use YYYY-MM-DD or ISO-8601 format.",
+        ) from exc
+
+
+URGENCY_SORT_CRITICAL = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+URGENCY_SORT_LOW = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+
+
+def _email_sort_key(row: Email, sort_by: str) -> tuple:
+    ts = as_utc(row.received_at).timestamp() if row.received_at else 0.0
+    flags = set(row.flags or [])
+    if sort_by == "oldest":
+        return (ts, row.id)
+    if sort_by in ("critical_to_low", "high_to_low"):
+        return (URGENCY_SORT_CRITICAL.get(row.urgency, 4), -ts, -row.id)
+    if sort_by == "low_to_high":
+        return (URGENCY_SORT_LOW.get(row.urgency, 4), -ts, -row.id)
+    if sort_by == "important_first":
+        is_imp = 0 if "important" in flags else 1
+        return (is_imp, URGENCY_SORT_CRITICAL.get(row.urgency, 4), -ts, -row.id)
+    if sort_by == "urgent_first":
+        is_urg = 0 if ("urgent" in flags or "critical" in flags or row.urgency in ("critical", "high")) else 1
+        return (is_urg, URGENCY_SORT_CRITICAL.get(row.urgency, 4), -ts, -row.id)
+    # Default: newest
+    return (-ts, -row.id)
+
+
+def _query_filtered_emails(
+    db: Session,
+    organization_id: int,
+    *,
+    category: str | None = None,
+    email_category: str | None = None,
+    needs_review: bool | None = None,
+    urgency: str | None = None,
+    sentiment: str | None = None,
+    read_status: str | None = None,
+    flag: str | None = None,
+    source: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    q: str | None = None,
+    sort_by: str = "newest",
+) -> list[Email]:
+    """Query, filter, search, and sort emails within the user's workspace."""
     query = (
         db.query(Email)
         .options(selectinload(Email.ticket))
-        .filter(Email.organization_id == active_org.id)
+        .outerjoin(Ticket, Email.ticket_id == Ticket.id)
+        .filter(Email.organization_id == organization_id)
     )
     if category:
         query = query.filter(Email.category == category)
+    if email_category:
+        query = query.filter(Email.email_category == email_category)
+    if needs_review is not None:
+        query = query.filter(Email.needs_review.is_(needs_review))
     if urgency:
         query = query.filter(Email.urgency == urgency)
     if sentiment:
         query = query.filter(Email.sentiment == sentiment)
+    if source:
+        query = query.filter(Email.source == source)
+
+    rs = (read_status or "").strip().lower()
+    if rs == "read":
+        query = query.filter(Email.is_read.is_(True))
+    elif rs == "unread":
+        query = query.filter(Email.is_read.is_(False))
+    elif rs == "not_opened":
+        query = query.filter(Email.is_opened.is_(False))
+
+    dt_from = _parse_date_bound(date_from, is_end=False)
+    dt_to = _parse_date_bound(date_to, is_end=True)
+    if dt_from is not None:
+        query = query.filter(Email.received_at >= dt_from)
+    if dt_to is not None:
+        query = query.filter(Email.received_at <= dt_to)
+
     if q and q.strip():
-        pattern = f"%{q.strip()}%"
-        query = query.filter(
+        terms = [t for t in q.strip().split() if t]
+        for term in terms:
+            pattern = f"%{term}%"
+            query = query.filter(
+                or_(
+                    Email.sender_email.ilike(pattern),
+                    Email.sender_name.ilike(pattern),
+                    Email.subject.ilike(pattern),
+                    Email.body.ilike(pattern),
+                    Email.category.ilike(pattern),
+                    Email.email_category.ilike(pattern),
+                    Email.urgency.ilike(pattern),
+                    Ticket.ticket_number.ilike(pattern),
+                    cast(Email.extracted_data, String).ilike(pattern),
+                )
+            )
+
+    if flag and flag.strip():
+        target_flag = flag.strip().lower()
+        query = query.filter(cast(Email.flags, String).ilike(f'%"{target_flag}"%'))
+
+    rows = query.order_by(Email.received_at.desc(), Email.id.desc()).all()
+    if flag and flag.strip():
+        target_flag = flag.strip().lower()
+        rows = [r for r in rows if target_flag in [str(x).lower() for x in (r.flags or [])]]
+
+    normalized_sort = (sort_by or "newest").strip().lower()
+    if normalized_sort != "newest":
+        rows.sort(key=lambda r: _email_sort_key(r, normalized_sort))
+    return rows
+
+
+@router.get("/feed", response_model=EmailFeedResponse)
+def list_emails_feed(
+    category: str | None = Query(default=None),
+    email_category: str | None = Query(default=None),
+    needs_review: bool | None = Query(default=None),
+    urgency: str | None = Query(default=None),
+    sentiment: str | None = Query(default=None),
+    read_status: str | None = Query(default=None),
+    flag: str | None = Query(default=None),
+    source: str | None = Query(default=None),
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    sort_by: str = Query(default="newest"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> EmailFeedResponse:
+    """Paginated, filtered, and sorted email feed with accurate unread/opened counters."""
+    _, _, active_org = ctx
+    rows = _query_filtered_emails(
+        db,
+        active_org.id,
+        category=category,
+        email_category=email_category,
+        needs_review=needs_review,
+        urgency=urgency,
+        sentiment=sentiment,
+        read_status=read_status,
+        flag=flag,
+        source=source,
+        date_from=date_from,
+        date_to=date_to,
+        q=q,
+        sort_by=sort_by,
+    )
+    total = len(rows)
+    total_unread = (
+        db.query(Email)
+        .filter(Email.organization_id == active_org.id, Email.is_read.is_(False))
+        .count()
+    )
+    total_not_opened = (
+        db.query(Email)
+        .filter(Email.organization_id == active_org.id, Email.is_opened.is_(False))
+        .count()
+    )
+    total_pages = max(1, math.ceil(total / page_size)) if total else 1
+    safe_page = min(page, total_pages)
+    start = (safe_page - 1) * page_size
+    sliced = rows[start : start + page_size]
+
+    return EmailFeedResponse(
+        items=[_serialize_email(row) for row in sliced],
+        total=total,
+        unread_count=total_unread,
+        not_opened_count=total_not_opened,
+        page=safe_page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
+
+
+@router.get("/search")
+def search_inbox_and_tickets(
+    q: str = Query(default="", max_length=200),
+    limit: int = Query(default=8, ge=1, le=25),
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Global multi-entity search across emails, tickets, order IDs, account IDs, and subjects."""
+    _, _, active_org = ctx
+    if not q or not q.strip():
+        return {"emails": [], "tickets": [], "total_matches": 0}
+
+    email_rows = _query_filtered_emails(db, active_org.id, q=q)
+    ticket_query = db.query(Ticket).filter(Ticket.organization_id == active_org.id)
+    for term in [t for t in q.strip().split() if t]:
+        pat = f"%{term}%"
+        ticket_query = ticket_query.filter(
             or_(
-                Email.sender_email.ilike(pattern),
-                Email.sender_name.ilike(pattern),
-                Email.subject.ilike(pattern),
-                Email.body.ilike(pattern),
+                Ticket.ticket_number.ilike(pat),
+                Ticket.customer_email.ilike(pat),
+                Ticket.customer_name.ilike(pat),
+                Ticket.subject.ilike(pat),
+                Ticket.summary.ilike(pat),
+                Ticket.order_id.ilike(pat),
+                Ticket.account_id.ilike(pat),
+                Ticket.category.ilike(pat),
+                Ticket.urgency.ilike(pat),
             )
         )
-    rows = query.order_by(Email.received_at.desc(), Email.id.desc()).all()
+    ticket_rows = ticket_query.order_by(Ticket.updated_at.desc(), Ticket.id.desc()).limit(limit).all()
+
+    return {
+        "emails": [
+            {
+                "id": e.id,
+                "subject": e.subject,
+                "sender_name": e.sender_name,
+                "sender_email": e.sender_email,
+                "email_category": e.email_category,
+                "urgency": e.urgency,
+                "is_read": e.is_read,
+                "ticket_id": e.ticket_id,
+                "ticket_number": e.ticket.ticket_number if e.ticket else None,
+            }
+            for e in email_rows[:limit]
+        ],
+        "tickets": [
+            {
+                "id": t.id,
+                "ticket_number": t.ticket_number,
+                "subject": t.subject,
+                "customer_name": t.customer_name,
+                "customer_email": t.customer_email,
+                "urgency": t.urgency,
+                "status": t.status,
+                "order_id": t.order_id,
+            }
+            for t in ticket_rows
+        ],
+        "total_matches": len(email_rows) + len(ticket_rows),
+    }
+
+
+@router.get("", response_model=list[EmailResponse])
+def list_emails(
+    response: Response,
+    category: str | None = Query(default=None),
+    email_category: str | None = Query(default=None),
+    needs_review: bool | None = Query(default=None),
+    urgency: str | None = Query(default=None),
+    sentiment: str | None = Query(default=None),
+    read_status: str | None = Query(default=None),
+    flag: str | None = Query(default=None),
+    source: str | None = Query(default=None),
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    sort_by: str = Query(default="newest"),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int = Query(default=20, ge=1, le=200),
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> list[EmailResponse]:
+    """List ingested emails in the active workspace with combined search, filtering, and sorting."""
+    _, _, active_org = ctx
+    rows = _query_filtered_emails(
+        db,
+        active_org.id,
+        category=category,
+        email_category=email_category,
+        needs_review=needs_review,
+        urgency=urgency,
+        sentiment=sentiment,
+        read_status=read_status,
+        flag=flag,
+        source=source,
+        date_from=date_from,
+        date_to=date_to,
+        q=q,
+        sort_by=sort_by,
+    )
+    unread_count = sum(1 for r in rows if not r.is_read)
+    response.headers["X-Total-Count"] = str(len(rows))
+    response.headers["X-Unread-Count"] = str(unread_count)
+    if page is not None:
+        start = (page - 1) * page_size
+        rows = rows[start : start + page_size]
     return [_serialize_email(row) for row in rows]
+
+
+@router.post("/bulk-read")
+def bulk_update_read_state(
+    payload: BulkEmailReadRequest,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> dict[str, int | bool]:
+    """Mark multiple selected emails as read or unread cleanly in one transaction."""
+    _, _, active_org = ctx
+    rows = (
+        db.query(Email)
+        .filter(Email.organization_id == active_org.id, Email.id.in_(payload.email_ids))
+        .all()
+    )
+    now = utc_now()
+    for row in rows:
+        row.is_read = payload.is_read
+        if payload.is_read and not row.is_opened:
+            row.is_opened = True
+            row.opened_at = now
+    db.commit()
+    return {"updated_count": len(rows), "is_read": payload.is_read}
 
 
 @router.get("/{email_id}", response_model=EmailResponse)
 def get_email(
     email_id: int,
+    mark_read: bool = Query(default=False),
     ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ) -> EmailResponse:
-    """Retrieve a single ingested email by ID within the active organization."""
+    """Retrieve a single ingested email; optionally mark opened/read when opened by user."""
+    user, _, active_org = ctx
+    row = (
+        db.query(Email)
+        .options(selectinload(Email.ticket))
+        .filter(Email.id == email_id, Email.organization_id == active_org.id)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Email {email_id} not found.",
+        )
+    if mark_read:
+        prefs = user.preferences if isinstance(user.preferences, dict) else {}
+        row.is_opened = True
+        if row.opened_at is None:
+            row.opened_at = utc_now()
+        if prefs.get("mark_read_on_open", True):
+            row.is_read = True
+        db.commit()
+        db.refresh(row)
+    return _serialize_email(row)
+
+
+@router.post("/{email_id}/open", response_model=EmailResponse)
+def open_email(
+    email_id: int,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> EmailResponse:
+    """Record that the user opened this email and auto-mark read per user preferences."""
+    user, _, active_org = ctx
+    row = (
+        db.query(Email)
+        .options(selectinload(Email.ticket))
+        .filter(Email.id == email_id, Email.organization_id == active_org.id)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Email {email_id} not found.",
+        )
+    prefs = user.preferences if isinstance(user.preferences, dict) else {}
+    row.is_opened = True
+    if row.opened_at is None:
+        row.opened_at = utc_now()
+    if prefs.get("mark_read_on_open", True):
+        row.is_read = True
+    db.commit()
+    db.refresh(row)
+    return _serialize_email(row)
+
+
+@router.post("/{email_id}/create-ticket", response_model=EmailIngestResponse)
+def create_ticket_from_email(
+    email_id: int,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> EmailIngestResponse:
+    """Manually promote an inbox-only email into a tracked Support Ticket (or return existing)."""
+    user, _, active_org = ctx
+    row = (
+        db.query(Email)
+        .options(selectinload(Email.ticket))
+        .filter(Email.id == email_id, Email.organization_id == active_org.id)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Email {email_id} not found.",
+        )
+    settings_map = load_settings_map(db, organization_id=active_org.id)
+    if row.ticket is not None:
+        return EmailIngestResponse(
+            outcome="ticket_exists",
+            is_duplicate=False,
+            message=f"Email already linked to ticket {row.ticket.ticket_number}.",
+            email=_serialize_email(row),
+            ticket=serialize_ticket_summary(row.ticket, settings_map=settings_map),
+        )
+
+    extracted = extract_email_info(
+        sender_name=row.sender_name,
+        sender_email=row.sender_email,
+        subject=row.subject,
+        body=row.body,
+        category=row.category,
+        industry=active_org.industry,
+    )
+    created_at = as_utc(row.received_at) or utc_now()
+    sla_deadline = calculate_sla_deadline(created_at, row.category, row.urgency, settings_map)
+    ticket = Ticket(
+        user_id=row.user_id or user.id,
+        organization_id=active_org.id,
+        ticket_number=_next_ticket_number(db),
+        customer_email=row.sender_email,
+        customer_name=row.sender_name,
+        subject=row.subject,
+        normalized_subject=normalize_subject(row.subject),
+        category=row.category,
+        urgency=row.urgency,
+        urgency_score=float((row.reasoning_tags or {}).get("urgency_score") or 40.0),
+        urgency_factors=(row.reasoning_tags or {}).get("urgency_factors"),
+        sentiment=row.sentiment,
+        summary=extracted.summary,
+        requested_action=extracted.requested_action,
+        order_id=extracted.order_id,
+        account_id=extracted.account_id,
+        phone=extracted.phone,
+        status="new",
+        created_at=created_at,
+        updated_at=utc_now(),
+        sla_deadline=sla_deadline,
+        followup_count=0,
+    )
+    db.add(ticket)
+    db.flush()
+    row.ticket_id = ticket.id
+    db.add(
+        Activity(
+            user_id=user.id,
+            organization_id=active_org.id,
+            ticket_id=ticket.id,
+            activity_type="ticket_created",
+            description=f"Manually created ticket {ticket.ticket_number} from inbox email #{row.id}.",
+        )
+    )
+    db.commit()
+    db.refresh(row)
+    db.refresh(ticket)
+    if ticket.category != "spam":
+        detect_and_update_incidents(
+            db, organization_id=active_org.id, user_id=user.id
+        )
+        db.refresh(ticket)
+    return EmailIngestResponse(
+        outcome="ticket_created",
+        is_duplicate=False,
+        message=f"Created ticket {ticket.ticket_number} from email.",
+        email=_serialize_email(row),
+        ticket=serialize_ticket_summary(ticket, settings_map=settings_map),
+    )
+
+
+@router.patch("/{email_id}/read", response_model=EmailResponse)
+def set_email_read_state(
+    email_id: int,
+    payload: EmailReadStateRequest,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> EmailResponse:
+    """Manually mark an email read or unread and persist in SQLite."""
     _, _, active_org = ctx
     row = (
         db.query(Email)
@@ -884,4 +1536,185 @@ def get_email(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Email {email_id} not found.",
         )
+    row.is_read = payload.is_read
+    if payload.is_read and not row.is_opened:
+        row.is_opened = True
+        row.opened_at = utc_now()
+    db.commit()
+    db.refresh(row)
+    return _serialize_email(row)
+
+
+@router.patch("/{email_id}", response_model=EmailResponse)
+def override_email_classification(
+    email_id: int,
+    payload: EmailOverrideUpdateRequest,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> EmailResponse:
+    """Manually recategorize an email, override priority/flags, or resolve Needs Review."""
+    user, _, active_org = ctx
+    row = (
+        db.query(Email)
+        .options(selectinload(Email.ticket))
+        .filter(Email.id == email_id, Email.organization_id == active_org.id)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Email {email_id} not found.",
+        )
+
+    audit_entries: list[AuditLog] = []
+
+    if payload.email_category is not None and payload.email_category != row.email_category:
+        audit_entries.append(
+            AuditLog(
+                user_id=user.id,
+                organization_id=active_org.id,
+                entity_type="email",
+                entity_id=row.id,
+                ticket_id=row.ticket_id,
+                email_id=row.id,
+                action="manual_recategorize",
+                field_name="email_category",
+                previous_value=row.email_category,
+                new_value=payload.email_category,
+                reason=payload.reason,
+            )
+        )
+        row.email_category = payload.email_category
+        row.manual_category_override = True
+        row.needs_review = False
+
+    if payload.category is not None and payload.category != row.category:
+        audit_entries.append(
+            AuditLog(
+                user_id=user.id,
+                organization_id=active_org.id,
+                entity_type="email",
+                entity_id=row.id,
+                ticket_id=row.ticket_id,
+                email_id=row.id,
+                action="manual_recategorize",
+                field_name="category",
+                previous_value=row.category,
+                new_value=payload.category,
+                reason=payload.reason,
+            )
+        )
+        row.category = payload.category
+        row.manual_category_override = True
+        row.needs_review = False
+        if row.ticket is not None:
+            row.ticket.category = payload.category
+            row.ticket.manual_category_override = True
+
+    if payload.urgency is not None and payload.urgency != row.urgency:
+        audit_entries.append(
+            AuditLog(
+                user_id=user.id,
+                organization_id=active_org.id,
+                entity_type="email",
+                entity_id=row.id,
+                ticket_id=row.ticket_id,
+                email_id=row.id,
+                action="manual_priority_override",
+                field_name="urgency",
+                previous_value=row.urgency,
+                new_value=payload.urgency,
+                reason=payload.reason,
+            )
+        )
+        row.urgency = payload.urgency
+        row.manual_priority_override = True
+        if row.ticket is not None:
+            row.ticket.urgency = payload.urgency
+            row.ticket.manual_priority_override = True
+
+    if payload.flags is not None:
+        prev_flags = sorted(list(row.flags or []))
+        next_flags = sorted(list(dict.fromkeys(payload.flags)))
+        if prev_flags != next_flags:
+            audit_entries.append(
+                AuditLog(
+                    user_id=user.id,
+                    organization_id=active_org.id,
+                    entity_type="email",
+                    entity_id=row.id,
+                    ticket_id=row.ticket_id,
+                    email_id=row.id,
+                    action="manual_flag_update",
+                    field_name="flags",
+                    previous_value=",".join(prev_flags),
+                    new_value=",".join(next_flags),
+                    reason=payload.reason,
+                )
+            )
+            row.flags = next_flags
+            row.manual_flag_override = True
+
+    if payload.toggle_flag is not None:
+        curr = set(row.flags or [])
+        prev_str = ",".join(sorted(curr))
+        if payload.toggle_flag in curr:
+            curr.remove(payload.toggle_flag)
+        else:
+            curr.add(payload.toggle_flag)
+        next_list = sorted(curr)
+        row.flags = next_list
+        row.manual_flag_override = True
+        audit_entries.append(
+            AuditLog(
+                user_id=user.id,
+                organization_id=active_org.id,
+                entity_type="email",
+                entity_id=row.id,
+                ticket_id=row.ticket_id,
+                email_id=row.id,
+                action="manual_flag_toggle",
+                field_name="flags",
+                previous_value=prev_str,
+                new_value=",".join(next_list),
+                reason=payload.reason,
+            )
+        )
+
+    if payload.needs_review is not None and payload.needs_review != row.needs_review:
+        audit_entries.append(
+            AuditLog(
+                user_id=user.id,
+                organization_id=active_org.id,
+                entity_type="email",
+                entity_id=row.id,
+                ticket_id=row.ticket_id,
+                email_id=row.id,
+                action="review_status_updated",
+                field_name="needs_review",
+                previous_value=str(row.needs_review),
+                new_value=str(payload.needs_review),
+                reason=payload.reason,
+            )
+        )
+        row.needs_review = payload.needs_review
+
+    for entry in audit_entries:
+        db.add(entry)
+    if audit_entries:
+        db.add(
+            Activity(
+                user_id=user.id,
+                organization_id=active_org.id,
+                ticket_id=row.ticket_id,
+                activity_type="manual_override",
+                description=(
+                    f"Manual update on email #{row.id}: "
+                    + ", ".join(f"{e.field_name} -> {e.new_value}" for e in audit_entries)
+                ),
+            )
+        )
+
+    db.commit()
+    db.refresh(row)
     return _serialize_email(row)

@@ -1,8 +1,9 @@
-"""Authentication and organization onboarding routes (MP2-02)."""
+"""Authentication, single-user registration, preferences, and workspace onboarding routes."""
 
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db, seed_default_settings
@@ -13,6 +14,8 @@ from app.schemas import (
     MeResponse,
     OnboardRequest,
     OrganizationResponse,
+    RegisterRequest,
+    UserPreferencesUpdateRequest,
     UserResponse,
 )
 from app.services.auth import (
@@ -21,8 +24,23 @@ from app.services.auth import (
     hash_password,
     verify_password,
 )
+from app.services.reevaluate import reevaluate_emails_for_workspace
+
+DEFAULT_USER_PREFERENCES = {
+    "auto_create_tickets": True,
+    "mark_read_on_open": True,
+    "needs_review_threshold": 60.0,
+    "sla_sim_offset_hours": 0.0,
+}
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+
+def _normalized_preferences(user: User) -> dict:
+    merged = dict(DEFAULT_USER_PREFERENCES)
+    if isinstance(user.preferences, dict):
+        merged.update(user.preferences)
+    return merged
 
 
 @router.get("/demo-accounts")
@@ -120,16 +138,83 @@ def onboard_organization(
         email=payload.email,
         password_hash=hash_password(payload.password),
         role="administrator",
+        industry=org.industry,
+        preferences=dict(DEFAULT_USER_PREFERENCES),
         is_active=True,
     )
     db.add(user)
     db.flush()
+    org.owner_user_id = user.id
     seed_default_settings(db, organization_id=org.id, industry=org.industry)
     db.commit()
     db.refresh(org)
     db.refresh(user)
 
     raw_token, session_row = create_user_session(db, user, remember_me=True)
+    return AuthTokenResponse(
+        access_token=raw_token,
+        expires_at=session_row.expires_at,
+        user=UserResponse.model_validate(user),
+        organization=OrganizationResponse.model_validate(org),
+    )
+
+
+@router.post("/register", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+def register_account(
+    payload: RegisterRequest,
+    db: Session = Depends(get_db),
+) -> AuthTokenResponse:
+    """Create an individual MailPilot user account with an isolated personal workspace."""
+    try:
+        ZoneInfo(payload.timezone)
+    except ZoneInfoNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unknown timezone '{payload.timezone}'. Use an IANA timezone such as Asia/Kolkata.",
+        ) from exc
+
+    existing = db.query(User).filter(User.email == payload.email).first()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        )
+
+    workspace_label = (
+        payload.workspace_name.strip()
+        if payload.workspace_name and payload.workspace_name.strip()
+        else f"{payload.full_name.strip()}'s Workspace"
+    )
+    org = Organization(
+        is_personal=True,
+        name=workspace_label,
+        industry=payload.industry,
+        org_type="Individual Workspace",
+        timezone=payload.timezone.strip(),
+        size="1",
+    )
+    db.add(org)
+    db.flush()
+
+    user = User(
+        organization_id=org.id,
+        full_name=payload.full_name.strip(),
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        role="administrator",
+        industry=payload.industry,
+        preferences=dict(DEFAULT_USER_PREFERENCES),
+        is_active=True,
+    )
+    db.add(user)
+    db.flush()
+    org.owner_user_id = user.id
+    seed_default_settings(db, organization_id=org.id, industry=org.industry)
+    db.commit()
+    db.refresh(org)
+    db.refresh(user)
+
+    raw_token, session_row = create_user_session(db, user, remember_me=payload.remember_me)
     return AuthTokenResponse(
         access_token=raw_token,
         expires_at=session_row.expires_at,
@@ -155,10 +240,21 @@ def get_me(
     ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ) -> MeResponse:
-    """Return authenticated user profile, active organization, and switchable orgs."""
+    """Return authenticated user profile, active workspace, and non-private workspaces."""
     user, _, active_org = ctx
-    if user.role == "administrator":
-        orgs = db.query(Organization).order_by(Organization.id.asc()).all()
+    if user.role == "administrator" and not active_org.is_personal:
+        orgs = (
+            db.query(Organization)
+            .filter(
+                or_(
+                    Organization.is_personal.is_(False),
+                    Organization.owner_user_id == user.id,
+                    Organization.id == active_org.id,
+                )
+            )
+            .order_by(Organization.id.asc())
+            .all()
+        )
     else:
         orgs = [active_org]
     return MeResponse(
@@ -166,3 +262,74 @@ def get_me(
         organization=OrganizationResponse.model_validate(active_org),
         organizations=[OrganizationResponse.model_validate(o) for o in orgs],
     )
+
+
+@router.get("/preferences")
+def get_preferences(
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+) -> dict:
+    """Return current user preferences and active industry profile."""
+    user, _, active_org = ctx
+    return {
+        "user_id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "industry": user.industry or active_org.industry,
+        "timezone": active_org.timezone,
+        "preferences": _normalized_preferences(user),
+    }
+
+
+@router.patch("/preferences")
+def update_preferences(
+    payload: UserPreferencesUpdateRequest,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Update personal account preferences, timezone, or industry selection."""
+    user, _, active_org = ctx
+    updates = payload.model_dump(exclude_unset=True)
+
+    if "timezone" in updates and updates["timezone"]:
+        try:
+            ZoneInfo(updates["timezone"])
+        except ZoneInfoNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Unknown timezone '{updates['timezone']}'.",
+            ) from exc
+        active_org.timezone = updates["timezone"].strip()
+
+    if "full_name" in updates and updates["full_name"]:
+        user.full_name = updates["full_name"].strip()
+
+    industry_changed = False
+    if "industry" in updates and updates["industry"] and updates["industry"] != active_org.industry:
+        user.industry = updates["industry"]
+        active_org.industry = updates["industry"]
+        industry_changed = True
+
+    threshold_changed = False
+    prefs = _normalized_preferences(user)
+    for pref_key in ("auto_create_tickets", "mark_read_on_open", "needs_review_threshold"):
+        if pref_key in updates and updates[pref_key] is not None:
+            if pref_key == "needs_review_threshold" and updates[pref_key] != prefs.get(pref_key):
+                threshold_changed = True
+            prefs[pref_key] = updates[pref_key]
+    user.preferences = prefs
+
+    db.commit()
+    db.refresh(user)
+    db.refresh(active_org)
+
+    reevaluation = None
+    if industry_changed or threshold_changed:
+        reevaluation = reevaluate_emails_for_workspace(
+            db, organization=active_org, user=user
+        )
+    return {
+        "user": UserResponse.model_validate(user),
+        "organization": OrganizationResponse.model_validate(active_org),
+        "preferences": prefs,
+        **({"reevaluation": reevaluation} if reevaluation is not None else {}),
+    }

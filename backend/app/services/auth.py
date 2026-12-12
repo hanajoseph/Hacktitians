@@ -124,6 +124,11 @@ def resolve_session_from_header(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No active organization found for this account.",
         )
+    if org.is_personal and org.owner_user_id is not None and org.owner_user_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied to another user's private workspace.",
+        )
 
     return user, session_row, org
 

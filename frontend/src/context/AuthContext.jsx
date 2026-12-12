@@ -7,6 +7,7 @@ import {
   loginUser,
   logoutUser,
   onboardWorkspace,
+  registerAccount,
   setAuthToken,
   setUnauthorizedHandler,
   switchOrganization,
@@ -85,6 +86,15 @@ export function AuthProvider({ children }) {
     return res;
   }, []);
 
+  const register = useCallback(async (payload) => {
+    const res = await registerAccount(payload);
+    setAuthToken(res.access_token, payload.remember_me ?? true);
+    setUser(res.user);
+    setOrganization(res.organization);
+    setOrganizations(res.organization ? [res.organization] : []);
+    return res;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       if (getAuthToken()) {
@@ -121,6 +131,7 @@ export function AuthProvider({ children }) {
         isAuthenticated: Boolean(user),
         login,
         onboard,
+        register,
         logout,
         switchOrg,
         refreshAuth,

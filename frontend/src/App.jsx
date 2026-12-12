@@ -4,6 +4,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { LoadingState, ToastList } from "./components/Feedback";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import { fetchHealth } from "./services/api";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
@@ -112,9 +113,9 @@ function WorkspaceShell() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/inbox" element={<Inbox onNotify={pushToast} />} />
             <Route path="/board" element={<TicketBoard onNotify={pushToast} />} />
-            <Route path="/tickets" element={<Tickets />} />
+            <Route path="/tickets" element={<Tickets onNotify={pushToast} />} />
             <Route path="/tickets/:ticketId" element={<TicketDetails onNotify={pushToast} />} />
-            <Route path="/incidents" element={<IncidentRadar />} />
+            <Route path="/incidents" element={<IncidentRadar onNotify={pushToast} />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/team" element={<Team />} />
             <Route path="/settings" element={<Settings onNotify={pushToast} />} />
@@ -130,13 +131,15 @@ function WorkspaceShell() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/*" element={<WorkspaceShell />} />
-        </Routes>
-      </AuthProvider>
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/*" element={<WorkspaceShell />} />
+          </Routes>
+        </AuthProvider>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }

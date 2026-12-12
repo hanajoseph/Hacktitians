@@ -8,7 +8,7 @@ export function TicketCard({ ticket, onStatusChange, updating = false, onDragSta
     ticket.sla_status === "overdue"
       ? "border-l-4 border-l-[#EF4444]"
       : ticket.sla_status === "approaching"
-      ? "border-l-4 border-l-[#FACC15]"
+      ? "border-l-4 border-l-[#F59E0B]"
       : "";
 
   return (
@@ -20,7 +20,7 @@ export function TicketCard({ ticket, onStatusChange, updating = false, onDragSta
       <div className="flex items-center justify-between gap-2">
         <Link
           to={`/tickets/${ticket.id}`}
-          className="text-xs font-semibold tracking-wide text-ice hover:text-neon tabular-nums"
+          className="text-xs font-semibold tracking-wide text-ice hover:text-[#20B8C0] tabular-nums"
         >
           {ticket.ticket_number}
         </Link>
@@ -30,7 +30,7 @@ export function TicketCard({ ticket, onStatusChange, updating = false, onDragSta
       <div className="min-w-0">
         <Link
           to={`/tickets/${ticket.id}`}
-          className="block text-sm font-semibold text-ink hover:text-neon break-words"
+          className="block text-sm font-semibold text-ink hover:text-[#20B8C0] break-words"
         >
           {ticket.subject}
         </Link>
@@ -50,6 +50,8 @@ export function TicketCard({ ticket, onStatusChange, updating = false, onDragSta
       <SLATimer
         slaStatus={ticket.sla_status}
         remainingText={ticket.sla_remaining_text}
+        elapsedPercent={ticket.sla_elapsed_percent}
+        isEscalated={ticket.is_escalated}
       />
 
       <div className="pt-2.5 border-t border-line/70 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -63,13 +65,13 @@ export function TicketCard({ ticket, onStatusChange, updating = false, onDragSta
         <div className="flex items-center gap-2">
           {onStatusChange && (
             <div className="inline-flex items-center gap-1">
-              {updating && <Loader2 className="h-3.5 w-3.5 animate-spin text-neon" />}
+              {updating && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#20B8C0]" />}
               <select
                 aria-label={`Change status for ${ticket.ticket_number}`}
                 value={ticket.status}
                 disabled={updating}
                 onChange={(e) => onStatusChange(ticket.id, e.target.value)}
-                className="rounded-md border border-line bg-nav px-2 py-1 text-xs text-ink focus:border-electric disabled:opacity-60"
+                className="rounded-md border border-line bg-canvas px-2 py-1 text-xs text-ink focus:border-[#20B8C0] disabled:opacity-60"
               >
                 <option value="new">New</option>
                 <option value="draft_ready">Draft Ready</option>
@@ -80,7 +82,7 @@ export function TicketCard({ ticket, onStatusChange, updating = false, onDragSta
           )}
           <Link
             to={`/tickets/${ticket.id}`}
-            className="inline-flex items-center gap-1 font-medium text-ice hover:text-neon"
+            className="inline-flex items-center gap-1 font-medium text-ice hover:text-[#20B8C0]"
           >
             <span>Open</span>
             <ArrowRight className="h-3.5 w-3.5" />

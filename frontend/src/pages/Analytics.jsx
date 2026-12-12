@@ -76,7 +76,7 @@ export default function Analytics() {
             type="button"
             onClick={loadAnalytics}
             disabled={loading}
-            className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-muted disabled:opacity-60 transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#182740] px-3.5 py-2 text-sm font-medium text-[#F7F8FA] hover:border-[#20B8C0] disabled:opacity-60 transition-colors"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh Analytics</span>
@@ -149,7 +149,7 @@ export default function Analytics() {
               action={
                 <Link
                   to="/inbox"
-                  className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow px-4 py-2 text-sm font-medium text-ink transition-all"
+                  className="inline-flex items-center gap-2 rounded-lg me-primary-glow px-4 py-2 text-sm font-medium text-white transition-all"
                 >
                   <Inbox className="h-4 w-4" />
                   <span>Open Smart Inbox</span>
@@ -194,7 +194,7 @@ export default function Analytics() {
                 </h2>
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b border-line bg-nav/80 text-xs uppercase text-ink-muted">
+                    <tr className="border-b border-line bg-surface-muted/70 text-xs uppercase text-ink-muted">
                       <th className="py-2 px-3">Category</th>
                       <th className="py-2 px-3">Emails</th>
                       <th className="py-2 px-3">Tickets</th>

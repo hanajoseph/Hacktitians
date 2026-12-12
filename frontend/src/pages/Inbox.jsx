@@ -3,7 +3,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   Building2,
+  CheckCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Eye,
   FileSpreadsheet,
@@ -11,7 +14,9 @@ import {
   Loader2,
   MailPlus,
   Search,
+  SlidersHorizontal,
   Sparkles,
+  Star,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -23,16 +28,44 @@ import {
   PageHeader,
 } from "../components/Feedback";
 import { EmailCard } from "../components/EmailCard";
-import { CategoryBadge, PriorityBadge, SentimentBadge } from "../components/PriorityBadge";
+import { GmailConnectionCard } from "../components/GmailConnectionCard";
+import {
+  CategoryBadge,
+  EmailCategoryBadge,
+  EmailFlagBadge,
+  NeedsReviewBadge,
+  PriorityBadge,
+  SentimentBadge,
+} from "../components/PriorityBadge";
 import { useAuth } from "../context/AuthContext";
 import {
-  fetchEmails,
+  bulkSetEmailsRead,
+  createTicketFromEmail,
+  fetchEmailFeed,
   ingestEmail,
   loadSampleEmails,
+  openEmailRecord,
   previewEmailFile,
   resetDemoData,
+  setEmailReadState,
+  updateEmailOverrides,
   uploadEmailFile,
 } from "../services/api";
+
+const EMAIL_CATEGORIES_LIST = [
+  { value: "personal", label: "Personal" },
+  { value: "professional_work", label: "Professional / Work" },
+  { value: "transactional", label: "Transactional" },
+  { value: "promotional", label: "Promotional" },
+  { value: "shopping", label: "Shopping" },
+  { value: "financial_security", label: "Financial / Security" },
+  { value: "healthcare", label: "Healthcare" },
+  { value: "notifications", label: "Notifications" },
+  { value: "spam", label: "Spam" },
+  { value: "other", label: "Other" },
+];
+
+const ALL_FLAGS = ["starred", "important", "urgent", "critical", "promotional", "spam"];
 
 const TABS = [
   { id: "paste", label: "Paste Email", icon: MailPlus },
@@ -75,38 +108,157 @@ export default function Inbox({ onNotify }) {
   const [sampleError, setSampleError] = useState("");
 
   const [emails, setEmails] = useState([]);
+  const [feedMeta, setFeedMeta] = useState({
+    total: 0,
+    unread_count: 0,
+    not_opened_count: 0,
+    page: 1,
+    page_size: 12,
+    total_pages: 1,
+  });
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState("");
   const [selectedEmail, setSelectedEmail] = useState(null);
+  const [bodyViewMode, setBodyViewMode] = useState("text");
+  const [savingOverride, setSavingOverride] = useState(false);
 
   const [searchText, setSearchText] = useState(searchParams.get("q") || "");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [urgencyFilter, setUrgencyFilter] = useState("");
-  const [sentimentFilter, setSentimentFilter] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState(searchParams.get("q") || "");
+  const [categoryFilter, setCategoryFilter] = useState(searchParams.get("category") || "");
+  const [emailCategoryFilter, setEmailCategoryFilter] = useState(searchParams.get("email_category") || "");
+  const [needsReviewOnly, setNeedsReviewOnly] = useState(searchParams.get("needs_review") === "true");
+  const [urgencyFilter, setUrgencyFilter] = useState(searchParams.get("urgency") || "");
+  const [sentimentFilter, setSentimentFilter] = useState(searchParams.get("sentiment") || "");
   const [outcomeFilter, setOutcomeFilter] = useState("");
+  const [readStatusFilter, setReadStatusFilter] = useState(searchParams.get("read_status") || "all");
+  const [flagFilter, setFlagFilter] = useState(searchParams.get("flag") || "");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [sortBy, setSortBy] = useState("newest");
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
-    const qFromUrl = searchParams.get("q") || "";
-    setSearchText(qFromUrl);
+    const qFromUrl = searchParams.get("q");
+    if (qFromUrl !== null) {
+      setSearchText(qFromUrl);
+      setDebouncedSearch(qFromUrl);
+    }
+    const catFromUrl = searchParams.get("category");
+    if (catFromUrl !== null) setCategoryFilter(catFromUrl);
+    const ecFromUrl = searchParams.get("email_category");
+    if (ecFromUrl !== null) setEmailCategoryFilter(ecFromUrl);
+    const nrFromUrl = searchParams.get("needs_review");
+    if (nrFromUrl !== null) setNeedsReviewOnly(nrFromUrl === "true");
+    const urgFromUrl = searchParams.get("urgency");
+    if (urgFromUrl !== null) setUrgencyFilter(urgFromUrl);
+    const rsFromUrl = searchParams.get("read_status");
+    if (rsFromUrl !== null) setReadStatusFilter(rsFromUrl || "all");
+    const flFromUrl = searchParams.get("flag");
+    if (flFromUrl !== null) setFlagFilter(flFromUrl);
   }, [searchParams]);
+
+  useEffect(() => {
+    const emailIdParam = searchParams.get("email_id");
+    if (!emailIdParam) return;
+    let cancelled = false;
+    openEmailRecord(emailIdParam)
+      .then((opened) => {
+        if (!cancelled && opened) {
+          setSelectedEmail(opened);
+        }
+      })
+      .catch(() => {});
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("email_id");
+    setSearchParams(nextParams, { replace: true });
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchText);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchText]);
+
+  useEffect(() => {
+    const gmailState = searchParams.get("gmail");
+    if (!gmailState) return;
+    if (gmailState === "connected") {
+      const linkedEmail = searchParams.get("email");
+      onNotify?.({
+        type: "success",
+        title: "Gmail connected",
+        message: linkedEmail
+          ? `Authorized Gmail mailbox ${linkedEmail}. Click Sync Now to import messages.`
+          : "Gmail authorized cleanly. Click Sync Now to import messages.",
+      });
+    } else if (gmailState === "error") {
+      const reason = searchParams.get("reason") || "Authorization failed.";
+      onNotify?.({
+        type: "error",
+        title: "Gmail connection error",
+        message: reason,
+      });
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("gmail");
+    nextParams.delete("email");
+    nextParams.delete("reason");
+    setSearchParams(nextParams, { replace: true });
+  }, [onNotify, searchParams, setSearchParams]);
 
   const loadEmails = useCallback(async () => {
     setListLoading(true);
     setListError("");
     try {
-      const rows = await fetchEmails({
+      const feed = await fetchEmailFeed({
         category: categoryFilter,
+        email_category: emailCategoryFilter,
+        needs_review: needsReviewOnly ? "true" : "",
         urgency: urgencyFilter,
         sentiment: sentimentFilter,
-        q: searchText,
+        read_status: readStatusFilter === "all" ? "" : readStatusFilter,
+        flag: flagFilter,
+        date_from: dateFrom,
+        date_to: dateTo,
+        q: debouncedSearch,
+        sort_by: sortBy,
+        page,
+        page_size: 12,
       });
-      setEmails(rows);
+      setEmails(feed.items || []);
+      setFeedMeta({
+        total: feed.total || 0,
+        unread_count: feed.unread_count || 0,
+        not_opened_count: feed.not_opened_count || 0,
+        page: feed.page || 1,
+        page_size: feed.page_size || 12,
+        total_pages: feed.total_pages || 1,
+      });
     } catch (err) {
       setListError(err.message || "Failed to load emails.");
     } finally {
       setListLoading(false);
     }
-  }, [categoryFilter, urgencyFilter, sentimentFilter, searchText]);
+  }, [
+    categoryFilter,
+    emailCategoryFilter,
+    needsReviewOnly,
+    urgencyFilter,
+    sentimentFilter,
+    readStatusFilter,
+    flagFilter,
+    dateFrom,
+    dateTo,
+    debouncedSearch,
+    sortBy,
+    page,
+  ]);
 
   useEffect(() => {
     loadEmails();
@@ -303,19 +455,141 @@ export default function Inbox({ onNotify }) {
 
   function clearFilters() {
     setSearchText("");
+    setDebouncedSearch("");
     setCategoryFilter("");
+    setEmailCategoryFilter("");
+    setNeedsReviewOnly(false);
     setUrgencyFilter("");
     setSentimentFilter("");
     setOutcomeFilter("");
+    setReadStatusFilter("all");
+    setFlagFilter("");
+    setDateFrom("");
+    setDateTo("");
+    setSortBy("newest");
+    setPage(1);
     setSearchParams({});
+  }
+
+  async function handleInspectEmail(item) {
+    if (selectedEmail?.id === item.id) {
+      setSelectedEmail(null);
+      return;
+    }
+    setSelectedEmail(item);
+    try {
+      const updated = await openEmailRecord(item.id);
+      setSelectedEmail(updated);
+      setEmails((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      if (!item.is_read && updated.is_read) {
+        setFeedMeta((prev) => ({
+          ...prev,
+          unread_count: Math.max(0, prev.unread_count - 1),
+          not_opened_count: !item.is_opened ? Math.max(0, prev.not_opened_count - 1) : prev.not_opened_count,
+        }));
+      }
+    } catch {
+      // Preserve detail preview cleanly even if background open mark fails.
+    }
+  }
+
+  async function handleToggleRead(item) {
+    const nextRead = !item.is_read;
+    try {
+      const updated = await setEmailReadState(item.id, nextRead);
+      setEmails((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      if (selectedEmail?.id === updated.id) {
+        setSelectedEmail(updated);
+      }
+      setFeedMeta((prev) => ({
+        ...prev,
+        unread_count: Math.max(0, prev.unread_count + (nextRead ? -1 : 1)),
+      }));
+    } catch (err) {
+      onNotify?.({
+        type: "error",
+        title: "Read state update failed",
+        message: err.message || "Could not update read status.",
+      });
+    }
+  }
+
+  async function handleMarkVisibleRead() {
+    const unreadIds = visibleEmails.filter((e) => !e.is_read).map((e) => e.id);
+    if (unreadIds.length === 0) return;
+    try {
+      await bulkSetEmailsRead(unreadIds, true);
+      await loadEmails();
+      onNotify?.({
+        type: "success",
+        title: "Marked as read",
+        message: `Marked ${unreadIds.length} visible email(s) as read.`,
+      });
+    } catch (err) {
+      onNotify?.({
+        type: "error",
+        title: "Bulk update failed",
+        message: err.message || "Could not mark emails read.",
+      });
+    }
+  }
+
+  async function handlePromoteToTicket() {
+    if (!selectedEmail) return;
+    setSavingOverride(true);
+    try {
+      const res = await createTicketFromEmail(selectedEmail.id);
+      if (res?.email) {
+        setSelectedEmail(res.email);
+        setEmails((prev) => prev.map((row) => (row.id === res.email.id ? res.email : row)));
+      }
+      onNotify?.({
+        type: "success",
+        title: "Support ticket ready",
+        message: res?.message || "Created support ticket from email.",
+      });
+    } catch (err) {
+      onNotify?.({
+        type: "error",
+        title: "Could not create ticket",
+        message: err.message || "Failed to convert email into ticket.",
+      });
+    } finally {
+      setSavingOverride(false);
+    }
+  }
+
+  async function handleEmailOverride(payload, successTitle = "Classification updated") {
+    if (!selectedEmail) return;
+    setSavingOverride(true);
+    try {
+      const updated = await updateEmailOverrides(selectedEmail.id, payload);
+      setSelectedEmail(updated);
+      setEmails((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      onNotify?.({
+        type: "success",
+        title: successTitle,
+        message: "Manual override saved and logged to audit history.",
+      });
+    } catch (err) {
+      onNotify?.({
+        type: "error",
+        title: "Override failed",
+        message: err.message || "Could not save manual email update.",
+      });
+    } finally {
+      setSavingOverride(false);
+    }
   }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Smart Inbox"
-        subtitle="Ingest emails via paste, CSV/JSON upload, or repeatable synthetic sample data."
+        subtitle="Connect your personal Gmail mailbox or ingest emails via paste, CSV/JSON upload, or repeatable sample datasets."
       />
+
+      <GmailConnectionCard onNotify={onNotify} onSynced={loadEmails} />
 
       <div className="me-card rounded-xl p-5">
         <div className="flex flex-wrap gap-2 border-b border-line pb-4">
@@ -329,7 +603,7 @@ export default function Inbox({ onNotify }) {
                 className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-all ${
                   active
                     ? "me-nav-active text-ink"
-                    : "bg-nav text-ink-muted hover:text-ink hover:bg-surface-muted/70 border border-line"
+                    : "bg-canvas text-ink-muted hover:text-ink hover:bg-surface-muted/70 border border-line"
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -353,7 +627,7 @@ export default function Inbox({ onNotify }) {
                     value={form.sender_name}
                     onChange={(e) => setForm({ ...form, sender_name: e.target.value })}
                     placeholder="e.g. Rohan Sharma"
-                    className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
+                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
                   />
                 </div>
 
@@ -368,7 +642,7 @@ export default function Inbox({ onNotify }) {
                     value={form.sender_email}
                     onChange={(e) => setForm({ ...form, sender_email: e.target.value })}
                     placeholder="customer@example.com"
-                    className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
+                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
                   />
                 </div>
 
@@ -381,7 +655,7 @@ export default function Inbox({ onNotify }) {
                     type="datetime-local"
                     value={form.received_at}
                     onChange={(e) => setForm({ ...form, received_at: e.target.value })}
-                    className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
+                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
                   />
                 </div>
               </div>
@@ -430,7 +704,7 @@ export default function Inbox({ onNotify }) {
                 <button
                   type="submit"
                   disabled={submittingPaste}
-                  className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-60 px-4 py-2 text-sm font-medium text-ink transition-all"
+                  className="inline-flex items-center gap-2 rounded-lg me-primary-glow disabled:opacity-60 px-4 py-2 text-sm font-medium text-white transition-all"
                 >
                   {submittingPaste && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>{submittingPaste ? "Analyzing..." : "Analyze Email"}</span>
@@ -441,8 +715,8 @@ export default function Inbox({ onNotify }) {
                 <div
                   className={`rounded-lg border p-3.5 text-sm flex flex-wrap items-center justify-between gap-3 ${
                     lastIngestResult.is_duplicate
-                      ? "bg-[#FACC15]/15 border-[#FACC15]/45 text-[#FACC15]"
-                      : "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
+                      ? "bg-gold-soft border-gold/45 text-gold-ink"
+                      : "bg-priority-green-soft border-priority-green/40 text-priority-green-ink"
                   }`}
                 >
                   <div className="flex items-center gap-2">
@@ -472,7 +746,7 @@ export default function Inbox({ onNotify }) {
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDropFile}
                 className={`rounded-xl border-2 border-dashed p-5 transition-colors ${
-                  dragOver ? "border-neon bg-royal/15" : "border-electric/30 bg-nav/80"
+                  dragOver ? "border-[#20B8C0] bg-sage" : "border-line bg-canvas"
                 }`}
               >
                 <label htmlFor="bulk-file" className="block text-sm font-medium text-ink">
@@ -486,32 +760,32 @@ export default function Inbox({ onNotify }) {
                   type="file"
                   accept=".csv,.json,text/csv,application/json"
                   onChange={(e) => handleFileSelected(e.target.files?.[0] || null)}
-                  className="mt-3 block w-full text-sm text-ink file:mr-4 file:rounded-lg file:border-0 file:bg-royal file:px-3.5 file:py-2 file:text-xs file:font-medium file:text-ink hover:file:bg-electric"
+                  className="mt-3 block w-full text-sm text-ink file:mr-4 file:rounded-lg file:border-0 file:bg-ink file:px-3.5 file:py-2 file:text-xs file:font-medium file:text-surface hover:file:bg-ink/90"
                 />
               </div>
 
               {previewing && (
-                <div className="rounded-lg bg-royal/15 border border-electric/35 p-3 flex items-center gap-2.5 text-sm text-ice">
-                  <Loader2 className="h-4 w-4 animate-spin text-neon" />
+                <div className="rounded-lg bg-sage border border-[#20B8C0]/35 p-3 flex items-center gap-2.5 text-sm text-ice">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#20B8C0]" />
                   <span>Validating file structure, mapping fields, and scanning duplicates...</span>
                 </div>
               )}
 
               {previewData && !previewing && (
-                <div className="rounded-xl border border-line bg-nav/80 p-4 space-y-4">
+                <div className="rounded-xl border border-line bg-canvas p-4 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                      <Eye className="h-4 w-4 text-neon" />
+                      <Eye className="h-4 w-4 text-[#20B8C0]" />
                       <span>Pre-Import Preview: {previewData.filename}</span>
                     </div>
                     <div className="flex flex-wrap gap-2 text-xs">
-                      <span className="rounded-full bg-[#22C55E]/15 border border-[#22C55E]/35 px-2.5 py-0.5 font-medium text-[#22C55E]">
+                      <span className="rounded-full bg-priority-green-soft border border-priority-green/35 px-2.5 py-0.5 font-medium text-priority-green-ink">
                         {previewData.valid_count} Ready
                       </span>
-                      <span className="rounded-full bg-[#FACC15]/15 border border-[#FACC15]/35 px-2.5 py-0.5 font-medium text-[#FACC15]">
+                      <span className="rounded-full bg-gold-soft border border-gold/35 px-2.5 py-0.5 font-medium text-gold-ink">
                         {previewData.duplicate_count} Duplicates
                       </span>
-                      <span className="rounded-full bg-[#EF4444]/15 border border-[#EF4444]/35 px-2.5 py-0.5 font-medium text-[#EF4444]">
+                      <span className="rounded-full bg-terracotta-soft border border-terracotta/35 px-2.5 py-0.5 font-medium text-terracotta-ink">
                         {previewData.invalid_count} Invalid
                       </span>
                     </div>
@@ -524,7 +798,7 @@ export default function Inbox({ onNotify }) {
                         <button
                           type="button"
                           onClick={() => runPreview(selectedFile, fieldMapping)}
-                          className="text-xs font-medium text-ice hover:text-neon hover:underline"
+                          className="text-xs font-medium text-ice hover:text-[#20B8C0] hover:underline"
                         >
                           Re-validate Mapping
                         </button>
@@ -544,7 +818,7 @@ export default function Inbox({ onNotify }) {
                                     [target]: e.target.value,
                                   }))
                                 }
-                                className="w-full rounded border border-line bg-nav px-2 py-1 text-xs text-ink"
+                                className="w-full rounded border border-line bg-canvas px-2 py-1 text-xs text-ink"
                               >
                                 <option value="">Auto / None</option>
                                 {previewData.detected_columns.map((col) => (
@@ -564,7 +838,7 @@ export default function Inbox({ onNotify }) {
                     <div className="max-h-56 overflow-auto rounded-lg border border-line bg-surface">
                       <table className="w-full text-left text-xs">
                         <thead>
-                          <tr className="border-b border-line bg-nav/80 text-[11px] uppercase text-ink-muted">
+                          <tr className="border-b border-line bg-canvas text-[11px] uppercase text-ink-muted">
                             <th className="py-1.5 px-2.5">Row</th>
                             <th className="py-1.5 px-2.5">Status</th>
                             <th className="py-1.5 px-2.5">Sender</th>
@@ -582,10 +856,10 @@ export default function Inbox({ onNotify }) {
                                 <span
                                   className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                                     r.status === "ready"
-                                      ? "bg-[#22C55E]/15 text-[#22C55E]"
+                                      ? "bg-priority-green-soft text-priority-green-ink"
                                       : r.status === "duplicate"
-                                        ? "bg-[#FACC15]/15 text-[#FACC15]"
-                                        : "bg-[#EF4444]/15 text-[#EF4444]"
+                                        ? "bg-gold-soft text-gold-ink"
+                                        : "bg-terracotta-soft text-terracotta-ink"
                                   }`}
                                 >
                                   {r.status}
@@ -610,14 +884,14 @@ export default function Inbox({ onNotify }) {
               )}
 
               {uploading && (
-                <div className="rounded-lg bg-royal/15 border border-electric/35 p-3 flex items-center gap-2.5 text-sm text-ice">
-                  <Loader2 className="h-4 w-4 animate-spin text-neon" />
+                <div className="rounded-lg bg-sage border border-[#20B8C0]/35 p-3 flex items-center gap-2.5 text-sm text-ice">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#20B8C0]" />
                   <span>Uploading and running AI triage pipeline on valid records...</span>
                 </div>
               )}
 
               {uploadError && (
-                <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/15 px-3.5 py-2.5 text-sm text-[#EF4444]">
+                <div className="rounded-lg border border-terracotta/35 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta-ink">
                   {uploadError}
                 </div>
               )}
@@ -626,7 +900,7 @@ export default function Inbox({ onNotify }) {
                 <button
                   type="submit"
                   disabled={uploading || previewing || !selectedFile}
-                  className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-50 px-4 py-2 text-sm font-medium text-ink transition-all"
+                  className="inline-flex items-center gap-2 rounded-lg me-primary-glow disabled:opacity-50 px-4 py-2 text-sm font-medium text-white transition-all"
                 >
                   <Upload className="h-4 w-4" />
                   <span>
@@ -649,8 +923,8 @@ export default function Inbox({ onNotify }) {
                   PS01 / vertical inbox scenario. Re-importing blocks duplicates cleanly.
                 </p>
                 {organization && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-royal/20 border border-electric/35 px-3 py-1 text-xs font-medium text-ice capitalize">
-                    <Building2 className="h-3.5 w-3.5 text-neon" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-sage border border-[#20B8C0]/35 px-3 py-1 text-xs font-medium text-ice capitalize">
+                    <Building2 className="h-3.5 w-3.5 text-[#20B8C0]" />
                     Workspace Industry: {organization.industry}
                   </span>
                 )}
@@ -667,7 +941,7 @@ export default function Inbox({ onNotify }) {
                   id="sample-dataset-select"
                   value={selectedDataset}
                   onChange={(e) => setSelectedDataset(e.target.value)}
-                  className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink focus:border-electric focus:outline-none"
+                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
                 >
                   <option value="active_industry">
                     Active Workspace Industry ({organization?.industry || "ecommerce"})
@@ -691,7 +965,7 @@ export default function Inbox({ onNotify }) {
                   type="button"
                   onClick={handleLoadSamples}
                   disabled={loadingSamples || resettingDemo}
-                  className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-60 px-4 py-2.5 text-sm font-medium text-ink transition-all"
+                  className="inline-flex items-center gap-2 rounded-lg me-primary-glow disabled:opacity-60 px-4 py-2.5 text-sm font-medium text-white transition-all"
                 >
                   {loadingSamples ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -723,7 +997,7 @@ export default function Inbox({ onNotify }) {
           )}
 
           {batchResult && (
-            <div className="mt-5 rounded-xl border border-line bg-nav/80 p-4 space-y-3">
+            <div className="mt-5 rounded-xl border border-line bg-canvas p-4 space-y-3">
               <div className="text-sm font-semibold text-ink">
                 Batch Processing Outcome ({batchResult.total_rows} rows)
               </div>
@@ -736,26 +1010,26 @@ export default function Inbox({ onNotify }) {
                 </div>
                 <div className="rounded-lg bg-surface border border-line p-2.5">
                   <div className="text-ink-muted">Follow-ups Merged</div>
-                  <div className="mt-0.5 text-base font-semibold text-[#22C55E] tabular-nums">
+                  <div className="mt-0.5 text-base font-semibold text-priority-green-ink tabular-nums">
                     {batchResult.followup_count}
                   </div>
                 </div>
                 <div className="rounded-lg bg-surface border border-line p-2.5">
                   <div className="text-ink-muted">Duplicates Blocked</div>
-                  <div className="mt-0.5 text-base font-semibold text-[#FACC15] tabular-nums">
+                  <div className="mt-0.5 text-base font-semibold text-gold-ink tabular-nums">
                     {batchResult.duplicate_count}
                   </div>
                 </div>
                 <div className="rounded-lg bg-surface border border-line p-2.5">
                   <div className="text-ink-muted">Validation Failed</div>
-                  <div className="mt-0.5 text-base font-semibold text-[#EF4444] tabular-nums">
+                  <div className="mt-0.5 text-base font-semibold text-terracotta-ink tabular-nums">
                     {batchResult.failed_count}
                   </div>
                 </div>
               </div>
 
               {batchResult.failures?.length > 0 && (
-                <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/15 p-3 text-xs text-[#EF4444] space-y-2">
+                <div className="rounded-lg border border-terracotta/35 bg-terracotta-soft p-3 text-xs text-terracotta-ink space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold">
                       Failed rows ({batchResult.failures.length}):
@@ -763,7 +1037,7 @@ export default function Inbox({ onNotify }) {
                     <button
                       type="button"
                       onClick={handleDownloadFailuresCsv}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-[#EF4444]/40 bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-muted transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-terracotta/35 bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-muted transition-colors"
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>Download Error Report (CSV)</span>
@@ -784,6 +1058,44 @@ export default function Inbox({ onNotify }) {
       </div>
 
       <div className="me-card rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-line/70 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#20B8C0]/15 border border-[#20B8C0]/40 px-2.5 py-0.5 font-semibold text-[#0E7C82] tabular-nums">
+              {feedMeta.unread_count} Unread
+            </span>
+            <span className="rounded-full bg-surface-muted border border-line px-2.5 py-0.5 text-ink-muted tabular-nums">
+              {feedMeta.not_opened_count} Not yet opened
+            </span>
+            <span className="text-ink-muted tabular-nums">
+              {feedMeta.total} matching email{feedMeta.total === 1 ? "" : "s"}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {visibleEmails.some((e) => !e.is_read) && (
+              <button
+                type="button"
+                onClick={handleMarkVisibleRead}
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs font-medium text-ink hover:border-[#20B8C0] transition-colors"
+              >
+                <CheckCheck className="h-3.5 w-3.5 text-[#20B8C0]" />
+                <span>Mark page read</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                showAdvancedFilters || flagFilter || dateFrom || dateTo
+                  ? "border-[#20B8C0] bg-[#20B8C0]/10 text-[#0E7C82]"
+                  : "border-line bg-canvas text-ink hover:border-[#20B8C0]"
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Flags &amp; Dates</span>
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="relative lg:col-span-2">
             <Search className="h-4 w-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -791,19 +1103,90 @@ export default function Inbox({ onNotify }) {
               type="search"
               value={searchText}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Search sender, subject, or message text..."
+              placeholder="Search sender, subject, body, IDs, or ticket #..."
               aria-label="Search imported emails"
-              className="w-full rounded-lg border border-line bg-nav pl-9 pr-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
+              className="w-full rounded-lg border border-line bg-canvas pl-9 pr-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
             />
           </div>
 
           <select
+            aria-label="Sort emails"
+            value={sortBy}
+            onChange={(e) => {
+              setSortBy(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-lg border border-line px-3 py-2 text-sm bg-canvas text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+          >
+            <option value="newest">Sort: Newest to Oldest</option>
+            <option value="oldest">Sort: Oldest to Newest</option>
+            <option value="critical_to_low">Sort: Critical to Low</option>
+            <option value="high_to_low">Sort: High to Low</option>
+            <option value="low_to_high">Sort: Low to High</option>
+            <option value="important_first">Sort: Important First</option>
+            <option value="urgent_first">Sort: Urgent First</option>
+          </select>
+
+          <select
+            aria-label="Filter by read status"
+            value={readStatusFilter}
+            onChange={(e) => {
+              setReadStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-lg border border-line px-3 py-2 text-sm bg-canvas text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+          >
+            <option value="all">Read Status: All Emails</option>
+            <option value="unread">Unread Emails</option>
+            <option value="read">Read Emails</option>
+            <option value="not_opened">Not Yet Opened</option>
+          </select>
+
+          <select
+            aria-label="Filter by urgency"
+            value={urgencyFilter}
+            onChange={(e) => {
+              setUrgencyFilter(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-lg border border-line px-3 py-2 text-sm bg-canvas text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+          >
+            <option value="">All Priorities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <select
+            aria-label="Filter by 10-category intelligence"
+            value={emailCategoryFilter}
+            onChange={(e) => {
+              setEmailCategoryFilter(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-lg border border-line px-3 py-1.5 text-xs bg-canvas text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+          >
+            <option value="">All Email Intelligence Categories (10)</option>
+            {EMAIL_CATEGORIES_LIST.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <select
             aria-label="Filter by category"
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="rounded-lg border border-line px-3 py-2 text-sm bg-nav text-ink focus:border-electric focus:outline-none"
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-lg border border-line px-3 py-1.5 text-xs bg-canvas text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
           >
-            <option value="">All Categories</option>
+            <option value="">All Support Categories</option>
             <option value="bug_report">Bug Report</option>
             <option value="refund_request">Refund Request</option>
             <option value="general_inquiry">General Inquiry</option>
@@ -811,42 +1194,124 @@ export default function Inbox({ onNotify }) {
           </select>
 
           <select
-            aria-label="Filter by urgency"
-            value={urgencyFilter}
-            onChange={(e) => setUrgencyFilter(e.target.value)}
-            className="rounded-lg border border-line px-3 py-2 text-sm bg-nav text-ink focus:border-electric focus:outline-none"
+            aria-label="Filter by sentiment"
+            value={sentimentFilter}
+            onChange={(e) => {
+              setSentimentFilter(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-lg border border-line px-3 py-1.5 text-xs bg-canvas text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
           >
-            <option value="">All Urgencies</option>
-            <option value="critical">Critical</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
+            <option value="">All Sentiments</option>
+            <option value="negative">Negative</option>
+            <option value="neutral">Neutral</option>
+            <option value="positive">Positive</option>
           </select>
 
-          <div className="flex gap-2">
-            <select
-              aria-label="Filter by sentiment"
-              value={sentimentFilter}
-              onChange={(e) => setSentimentFilter(e.target.value)}
-              className="flex-1 rounded-lg border border-line px-3 py-2 text-sm bg-nav text-ink focus:border-electric focus:outline-none"
+          <select
+            aria-label="Filter by processing status"
+            value={outcomeFilter}
+            onChange={(e) => setOutcomeFilter(e.target.value)}
+            className="rounded-lg border border-line px-3 py-1.5 text-xs bg-canvas text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+          >
+            <option value="">All Outcomes</option>
+            <option value="new_ticket">New Issue</option>
+            <option value="followup">Follow-up Merged</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => {
+              setNeedsReviewOnly((prev) => !prev);
+              setPage(1);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+              needsReviewOnly
+                ? "border-gold bg-gold-soft text-gold-ink"
+                : "border-line bg-canvas text-ink-muted hover:text-ink"
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            <span>{needsReviewOnly ? "Showing Needs Review Only" : "Needs Review Queue"}</span>
+          </button>
+
+          {(searchText ||
+            categoryFilter ||
+            emailCategoryFilter ||
+            needsReviewOnly ||
+            urgencyFilter ||
+            sentimentFilter ||
+            outcomeFilter ||
+            readStatusFilter !== "all" ||
+            flagFilter ||
+            dateFrom ||
+            dateTo ||
+            sortBy !== "newest") && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:border-terracotta"
             >
-              <option value="">All Sentiments</option>
-              <option value="negative">Negative</option>
-              <option value="neutral">Neutral</option>
-              <option value="positive">Positive</option>
-            </select>
-            <select
-              aria-label="Filter by processing status"
-              value={outcomeFilter}
-              onChange={(e) => setOutcomeFilter(e.target.value)}
-              className="flex-1 rounded-lg border border-line px-3 py-2 text-sm bg-nav text-ink focus:border-electric focus:outline-none"
-            >
-              <option value="">All Outcomes</option>
-              <option value="new_ticket">New Issue</option>
-              <option value="followup">Follow-up Merged</option>
-            </select>
-          </div>
+              Clear All
+            </button>
+          )}
         </div>
+
+        {showAdvancedFilters && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-line/70">
+            <div>
+              <label htmlFor="filter-flag" className="block text-[11px] font-medium text-ink-muted mb-1">
+                Flag Filter
+              </label>
+              <select
+                id="filter-flag"
+                value={flagFilter}
+                onChange={(e) => {
+                  setFlagFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full rounded-lg border border-line px-3 py-1.5 text-xs bg-canvas text-ink focus:border-[#20B8C0] focus:outline-none"
+              >
+                <option value="">All Flags</option>
+                {ALL_FLAGS.map((f) => (
+                  <option key={f} value={f} className="capitalize">
+                    {f.charAt(0).toUpperCase() + f.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="filter-date-from" className="block text-[11px] font-medium text-ink-muted mb-1">
+                Received From
+              </label>
+              <input
+                id="filter-date-from"
+                type="date"
+                value={dateFrom}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full rounded-lg border border-line px-3 py-1.5 text-xs bg-canvas text-ink focus:border-[#20B8C0] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="filter-date-to" className="block text-[11px] font-medium text-ink-muted mb-1">
+                Received To
+              </label>
+              <input
+                id="filter-date-to"
+                type="date"
+                value={dateTo}
+                onChange={(e) => {
+                  setDateTo(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full rounded-lg border border-line px-3 py-1.5 text-xs bg-canvas text-ink focus:border-[#20B8C0] focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {listLoading && <LoadingState message="Loading imported emails..." rows={4} />}
@@ -859,17 +1324,35 @@ export default function Inbox({ onNotify }) {
         <EmptyState
           icon={InboxIcon}
           title={
-            searchText || categoryFilter || urgencyFilter || sentimentFilter || outcomeFilter
+            searchText ||
+            categoryFilter ||
+            emailCategoryFilter ||
+            needsReviewOnly ||
+            urgencyFilter ||
+            sentimentFilter ||
+            outcomeFilter
               ? "No emails match your current filters"
               : "Smart Inbox is empty"
           }
           description={
-            searchText || categoryFilter || urgencyFilter || sentimentFilter || outcomeFilter
+            searchText ||
+            categoryFilter ||
+            emailCategoryFilter ||
+            needsReviewOnly ||
+            urgencyFilter ||
+            sentimentFilter ||
+            outcomeFilter
               ? "Try clearing your search or filters to view all imported messages."
               : "Paste an email above, upload a CSV/JSON file, or click Sample Inbox to load 24 realistic support emails."
           }
           action={
-            searchText || categoryFilter || urgencyFilter || sentimentFilter || outcomeFilter ? (
+            searchText ||
+            categoryFilter ||
+            emailCategoryFilter ||
+            needsReviewOnly ||
+            urgencyFilter ||
+            sentimentFilter ||
+            outcomeFilter ? (
               <button
                 type="button"
                 onClick={clearFilters}
@@ -884,7 +1367,7 @@ export default function Inbox({ onNotify }) {
                   setActiveTab("sample");
                   handleLoadSamples();
                 }}
-                className="rounded-lg bg-royal hover:bg-electric me-primary-glow px-4 py-2 text-sm font-medium text-ink transition-all"
+                className="rounded-lg me-primary-glow px-4 py-2 text-sm font-medium text-white transition-all"
               >
                 Load Sample Inbox
               </button>
@@ -901,11 +1384,38 @@ export default function Inbox({ onNotify }) {
                 key={email.id}
                 email={email}
                 selected={selectedEmail?.id === email.id}
-                onSelect={(item) =>
-                  setSelectedEmail((prev) => (prev?.id === item.id ? null : item))
-                }
+                onSelect={handleInspectEmail}
+                onToggleRead={handleToggleRead}
               />
             ))}
+
+            {feedMeta.total_pages > 1 && (
+              <div className="me-card rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                <span className="text-ink-muted tabular-nums">
+                  Page {feedMeta.page} of {feedMeta.total_pages} ({feedMeta.total} total)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={feedMeta.page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-canvas px-3 py-1.5 font-medium text-ink disabled:opacity-50 hover:border-[#20B8C0]"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={feedMeta.page >= feedMeta.total_pages}
+                    onClick={() => setPage((p) => Math.min(feedMeta.total_pages, p + 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-canvas px-3 py-1.5 font-medium text-ink disabled:opacity-50 hover:border-[#20B8C0]"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {selectedEmail && (
@@ -923,10 +1433,137 @@ export default function Inbox({ onNotify }) {
                 </button>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1.5 items-center">
+                {selectedEmail.email_category && (
+                  <EmailCategoryBadge emailCategory={selectedEmail.email_category} />
+                )}
                 <CategoryBadge category={selectedEmail.category} />
                 <PriorityBadge urgency={selectedEmail.urgency} />
                 <SentimentBadge sentiment={selectedEmail.sentiment} />
+                {selectedEmail.needs_review && <NeedsReviewBadge />}
+                {(selectedEmail.flags || []).map((flag) => (
+                  <EmailFlagBadge key={flag} flag={flag} />
+                ))}
+              </div>
+
+              {/* Human Classification, Priority & Flag Override Controls */}
+              <div className="rounded-lg border border-line bg-canvas p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                    Classification &amp; Flags
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={savingOverride}
+                      onClick={() =>
+                        handleEmailOverride({ toggle_flag: "starred" }, "Star flag updated")
+                      }
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium border transition-colors ${
+                        (selectedEmail.flags || []).includes("starred")
+                          ? "bg-gold-soft border-gold text-gold-ink"
+                          : "bg-surface border-line text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      <Star className="h-3 w-3" />
+                      <span>
+                        {(selectedEmail.flags || []).includes("starred") ? "Starred" : "Star"}
+                      </span>
+                    </button>
+                    {selectedEmail.needs_review && (
+                      <button
+                        type="button"
+                        disabled={savingOverride}
+                        onClick={() =>
+                          handleEmailOverride(
+                            { needs_review: false, reason: "Verified in Inbox inspector" },
+                            "Marked as reviewed"
+                          )
+                        }
+                        className="rounded px-2 py-0.5 text-[11px] font-medium me-primary-glow text-white"
+                      >
+                        Approve Review
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="override-email-cat" className="block text-[11px] text-ink-muted mb-1">
+                      Inbox Category
+                    </label>
+                    <select
+                      id="override-email-cat"
+                      disabled={savingOverride}
+                      value={selectedEmail.email_category || "other"}
+                      onChange={(e) =>
+                        handleEmailOverride({
+                          email_category: e.target.value,
+                          reason: "Manual recategorisation from Inbox",
+                        })
+                      }
+                      className="w-full rounded border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-[#20B8C0] focus:outline-none"
+                    >
+                      {EMAIL_CATEGORIES_LIST.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="override-email-prio" className="block text-[11px] text-ink-muted mb-1">
+                      Priority Level
+                    </label>
+                    <select
+                      id="override-email-prio"
+                      disabled={savingOverride}
+                      value={selectedEmail.urgency}
+                      onChange={(e) =>
+                        handleEmailOverride(
+                          {
+                            urgency: e.target.value,
+                            reason: "Manual priority override from Inbox",
+                          },
+                          "Priority updated"
+                        )
+                      }
+                      className="w-full rounded border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-[#20B8C0] focus:outline-none"
+                    >
+                      <option value="critical">Critical</option>
+                      <option value="high">High</option>
+                      <option value="medium">Medium</option>
+                      <option value="low">Low</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {ALL_FLAGS.map((flagName) => {
+                    const active = (selectedEmail.flags || []).includes(flagName);
+                    return (
+                      <button
+                        key={flagName}
+                        type="button"
+                        disabled={savingOverride}
+                        onClick={() =>
+                          handleEmailOverride(
+                            { toggle_flag: flagName },
+                            `Toggled '${flagName}' flag`
+                          )
+                        }
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium border capitalize transition-colors ${
+                          active
+                            ? "bg-[#101B2D] text-[#F7F8FA] border-[#101B2D]"
+                            : "bg-surface text-ink-muted border-line hover:border-[#20B8C0]"
+                        }`}
+                      >
+                        {active ? `✓ ${flagName}` : `+ ${flagName}`}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="text-xs space-y-1.5 text-ink-muted border-t border-line pt-3">
@@ -970,6 +1607,7 @@ export default function Inbox({ onNotify }) {
                   <div className="text-xs font-semibold text-ink">Reasoning Tags</div>
                   <div className="flex flex-wrap gap-1">
                     {[
+                      ...(selectedEmail.reasoning_tags.email_intelligence?.tags || []),
                       ...(selectedEmail.reasoning_tags.category || []),
                       ...(selectedEmail.reasoning_tags.urgency || []),
                       ...(selectedEmail.reasoning_tags.sentiment || []),
@@ -986,19 +1624,72 @@ export default function Inbox({ onNotify }) {
               )}
 
               <div className="border-t border-line pt-3">
-                <div className="text-xs font-semibold text-ink mb-1">Original Email Body</div>
-                <pre className="whitespace-pre-wrap font-sans text-xs text-ink bg-nav rounded-lg p-3 border border-line max-h-56 overflow-y-auto">
-                  {selectedEmail.body}
-                </pre>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="text-xs font-semibold text-ink">
+                    Original Email Body
+                    {selectedEmail.gmail_message_id && (
+                      <span className="ml-2 rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-mono text-ink-muted">
+                        Gmail: {selectedEmail.gmail_message_id}
+                      </span>
+                    )}
+                  </div>
+                  {selectedEmail.html_body_safe && (
+                    <div className="inline-flex rounded border border-line bg-canvas p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setBodyViewMode("text")}
+                        className={`px-2 py-0.5 rounded ${
+                          bodyViewMode === "text"
+                            ? "bg-surface text-ink font-medium"
+                            : "text-ink-muted"
+                        }`}
+                      >
+                        Text
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBodyViewMode("html")}
+                        className={`px-2 py-0.5 rounded ${
+                          bodyViewMode === "html"
+                            ? "bg-surface text-ink font-medium"
+                            : "text-ink-muted"
+                        }`}
+                      >
+                        Safe HTML
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {bodyViewMode === "html" && selectedEmail.html_body_safe ? (
+                  <iframe
+                    title="Sanitized HTML email content"
+                    sandbox=""
+                    srcDoc={`<!doctype html><html><body style="font-family:sans-serif;font-size:12px;margin:8px;color:#101B2D;">${selectedEmail.html_body_safe}</body></html>`}
+                    className="w-full h-56 rounded-lg border border-line bg-white"
+                  />
+                ) : (
+                  <pre className="whitespace-pre-wrap font-sans text-xs text-ink bg-canvas rounded-lg p-3 border border-line max-h-56 overflow-y-auto">
+                    {selectedEmail.body}
+                  </pre>
+                )}
               </div>
 
-              {selectedEmail.ticket_id && (
+              {selectedEmail.ticket_id ? (
                 <Link
                   to={`/tickets/${selectedEmail.ticket_id}`}
-                  className="block w-full text-center rounded-lg bg-royal hover:bg-electric me-primary-glow px-3.5 py-2 text-sm font-medium text-ink transition-all"
+                  className="block w-full text-center rounded-lg me-primary-glow px-3.5 py-2 text-sm font-medium text-white transition-all"
                 >
                   View Ticket {selectedEmail.ticket_number || `#${selectedEmail.ticket_id}`}
                 </Link>
+              ) : (
+                <button
+                  type="button"
+                  disabled={savingOverride}
+                  onClick={handlePromoteToTicket}
+                  className="block w-full text-center rounded-lg me-primary-glow px-3.5 py-2 text-sm font-medium text-white transition-all disabled:opacity-60"
+                >
+                  Create Support Ticket from Email
+                </button>
               )}
             </aside>
           )}

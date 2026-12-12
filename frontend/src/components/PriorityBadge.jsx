@@ -1,41 +1,50 @@
 import {
   AlertOctagon,
   AlertTriangle,
+  Bell,
+  Briefcase,
   Bug,
   CheckCircle2,
   CircleDot,
   FileEdit,
+  Flag,
   Frown,
+  HeartPulse,
   HelpCircle,
+  Landmark,
   Layers,
   Meh,
   MinusCircle,
+  Receipt,
   RefreshCcw,
   ShieldAlert,
+  ShoppingBag,
   Smile,
   Sparkles,
+  Star,
+  Tag,
+  User,
 } from "lucide-react";
 
-/* Strict urgency palette: Critical & High = #EF4444, Medium = #FACC15, Low = #22C55E (zero blue) */
 const URGENCY_STYLES = {
   critical: {
     label: "Critical",
-    classes: "bg-[#EF4444]/20 text-[#EF4444] border-[#EF4444]/55",
+    classes: "bg-terracotta-soft text-terracotta-ink border-terracotta/40",
     Icon: AlertOctagon,
   },
   high: {
     label: "High",
-    classes: "bg-[#EF4444]/12 text-[#EF4444] border-[#EF4444]/35",
+    classes: "bg-terracotta-soft/80 text-terracotta-ink border-terracotta/30",
     Icon: AlertTriangle,
   },
   medium: {
     label: "Medium",
-    classes: "bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/45",
+    classes: "bg-gold-soft text-gold-ink border-gold/40",
     Icon: CircleDot,
   },
   low: {
     label: "Low",
-    classes: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/40",
+    classes: "bg-priority-green-soft text-priority-green-ink border-priority-green/40",
     Icon: MinusCircle,
   },
 };
@@ -43,22 +52,22 @@ const URGENCY_STYLES = {
 const CATEGORY_STYLES = {
   bug_report: {
     label: "Bug Report",
-    classes: "bg-nav text-ice border-electric/35",
+    classes: "bg-surface-muted text-ink border-line",
     Icon: Bug,
   },
   refund_request: {
     label: "Refund Request",
-    classes: "bg-surface-muted text-[#FACC15] border-[#FACC15]/35",
+    classes: "bg-gold-soft/75 text-gold-ink border-gold/35",
     Icon: RefreshCcw,
   },
   general_inquiry: {
     label: "General Inquiry",
-    classes: "bg-sage text-ice border-electric/30",
+    classes: "bg-sage text-ice border-[#20B8C0]/35",
     Icon: HelpCircle,
   },
   spam: {
     label: "Spam",
-    classes: "bg-nav text-ink-muted border-line",
+    classes: "bg-surface-muted text-ink-muted border-line",
     Icon: ShieldAlert,
   },
 };
@@ -66,17 +75,17 @@ const CATEGORY_STYLES = {
 const SENTIMENT_STYLES = {
   negative: {
     label: "Negative",
-    classes: "bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/35",
+    classes: "bg-terracotta-soft/85 text-terracotta-ink border-terracotta/30",
     Icon: Frown,
   },
   neutral: {
     label: "Neutral",
-    classes: "bg-nav text-ink-muted border-line",
+    classes: "bg-surface-muted text-ink-muted border-line",
     Icon: Meh,
   },
   positive: {
     label: "Positive",
-    classes: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/35",
+    classes: "bg-priority-green-soft text-priority-green-ink border-priority-green/35",
     Icon: Smile,
   },
 };
@@ -84,30 +93,52 @@ const SENTIMENT_STYLES = {
 const STATUS_STYLES = {
   new: {
     label: "New",
-    classes: "bg-sage text-ice border-electric/40",
+    classes: "bg-sage text-ice border-[#20B8C0]/40",
     Icon: Sparkles,
   },
   draft_ready: {
     label: "Draft Ready",
-    classes: "bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/40",
+    classes: "bg-gold-soft text-gold-ink border-gold/40",
     Icon: FileEdit,
   },
   ticket_created: {
     label: "Ticket Created",
-    classes: "bg-royal/20 text-ice border-electric/50",
+    classes: "bg-ink text-surface border-ink",
     Icon: Layers,
   },
   resolved: {
     label: "Resolved",
-    classes: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/40",
+    classes: "bg-priority-green-soft text-priority-green-ink border-priority-green/40",
     Icon: CheckCircle2,
   },
+};
+
+const EMAIL_CATEGORY_STYLES = {
+  personal: { label: "Personal", classes: "bg-surface-muted text-ink border-line", Icon: User },
+  professional_work: { label: "Professional / Work", classes: "bg-[#101B2D] text-[#F7F8FA] border-[#101B2D]", Icon: Briefcase },
+  transactional: { label: "Transactional", classes: "bg-sage text-ice border-[#20B8C0]/35", Icon: Receipt },
+  promotional: { label: "Promotional", classes: "bg-gold-soft/75 text-gold-ink border-gold/35", Icon: Tag },
+  shopping: { label: "Shopping", classes: "bg-sage text-ice border-[#20B8C0]/35", Icon: ShoppingBag },
+  financial_security: { label: "Financial / Security", classes: "bg-terracotta-soft text-terracotta-ink border-terracotta/40", Icon: Landmark },
+  healthcare: { label: "Healthcare", classes: "bg-[#20B8C0]/15 text-[#0E7C82] border-[#20B8C0]/40", Icon: HeartPulse },
+  notifications: { label: "Notifications", classes: "bg-surface-muted text-ink-muted border-line", Icon: Bell },
+  spam: { label: "Spam", classes: "bg-surface-muted text-ink-muted border-line", Icon: ShieldAlert },
+  other: { label: "Other", classes: "bg-surface-muted text-ink-muted border-line", Icon: CircleDot },
+};
+
+const FLAG_STYLES = {
+  starred: { label: "Starred", classes: "bg-gold-soft text-gold-ink border-gold/50", Icon: Star },
+  important: { label: "Important", classes: "bg-[#101B2D]/10 text-ink border-ink/25", Icon: Flag },
+  urgent: { label: "Urgent", classes: "bg-terracotta-soft/80 text-terracotta-ink border-terracotta/30", Icon: AlertTriangle },
+  critical: { label: "Critical", classes: "bg-terracotta-soft text-terracotta-ink border-terracotta/40", Icon: AlertOctagon },
+  spam: { label: "Spam", classes: "bg-surface-muted text-ink-muted border-line", Icon: ShieldAlert },
+  promotional: { label: "Promotional", classes: "bg-gold-soft/75 text-gold-ink border-gold/35", Icon: Tag },
 };
 
 function BadgePill({ config, fallback }) {
   const item = config || {
     label: fallback || "Unknown",
-    classes: "bg-nav text-ink-muted border-line",
+    classes: "bg-surface-muted text-ink-muted border-line",
     Icon: CircleDot,
   };
   const { Icon, label, classes } = item;
@@ -135,4 +166,23 @@ export function SentimentBadge({ sentiment }) {
 
 export function StatusBadge({ status }) {
   return <BadgePill config={STATUS_STYLES[status]} fallback={status} />;
+}
+
+export function EmailCategoryBadge({ emailCategory }) {
+  if (!emailCategory) return null;
+  return <BadgePill config={EMAIL_CATEGORY_STYLES[emailCategory]} fallback={emailCategory} />;
+}
+
+export function EmailFlagBadge({ flag }) {
+  if (!flag) return null;
+  return <BadgePill config={FLAG_STYLES[flag]} fallback={flag} />;
+}
+
+export function NeedsReviewBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-gold/50 bg-gold-soft px-2.5 py-0.5 text-xs font-medium text-gold-ink whitespace-nowrap">
+      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+      <span>Needs Review</span>
+    </span>
+  );
 }

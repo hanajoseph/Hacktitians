@@ -7,17 +7,17 @@ import { fetchTeamUsers } from "../services/api";
 const ROLE_STYLES = {
   administrator: {
     label: "Administrator",
-    badge: "bg-royal/25 text-ice border border-electric/40",
+    badge: "bg-ink text-surface",
     summary: "Manage settings, team roster, organization profile, and all tickets.",
   },
   manager: {
     label: "Manager",
-    badge: "bg-[#FACC15]/15 text-[#FACC15] border border-[#FACC15]/40",
+    badge: "bg-gold-soft text-gold-ink border border-gold/40",
     summary: "Monitor SLA escalations, inspect team roster, and manage queue load.",
   },
   support_agent: {
     label: "Support Agent",
-    badge: "bg-nav text-ink border border-line",
+    badge: "bg-sage text-ice border border-[#20B8C0]/35",
     summary: "Process emails, draft replies, update statuses, and resolve tickets.",
   },
 };
@@ -63,7 +63,7 @@ export default function Team() {
               type="button"
               onClick={loadMembers}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-muted disabled:opacity-60 transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#182740] px-3.5 py-2 text-sm font-medium text-[#F7F8FA] hover:border-[#20B8C0] disabled:opacity-60 transition-colors"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               <span>Refresh Team</span>
@@ -75,7 +75,7 @@ export default function Team() {
       {/* Active Workspace & Role Card */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="me-card rounded-xl p-5 flex items-start gap-3.5">
-          <div className="h-10 w-10 rounded-lg bg-royal/20 text-neon border border-electric/35 flex items-center justify-center shrink-0">
+          <div className="h-10 w-10 rounded-lg bg-sage text-ice border border-[#20B8C0]/30 flex items-center justify-center shrink-0">
             <UserCheck className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -94,7 +94,7 @@ export default function Team() {
         </div>
 
         <div className="me-card rounded-xl p-5 flex items-start gap-3.5">
-          <div className="h-10 w-10 rounded-lg bg-sage text-ice border border-electric/30 flex items-center justify-center shrink-0">
+          <div className="h-10 w-10 rounded-lg bg-ink text-[#20B8C0] flex items-center justify-center shrink-0">
             <Building2 className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -144,13 +144,13 @@ export default function Team() {
         <section className="me-card rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-line flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-neon" />
+              <Users className="h-4 w-4 text-[#20B8C0]" />
               <h2 className="text-sm font-semibold text-ink">
                 Organization Members ({members.length})
               </h2>
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs text-ice font-medium">
-              <ShieldCheck className="h-3.5 w-3.5 text-neon" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[#20B8C0]" />
               RBAC Enforced
             </span>
           </div>
@@ -158,7 +158,7 @@ export default function Team() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-line bg-nav/80 text-xs uppercase text-ink-muted">
+                <tr className="border-b border-line bg-surface-muted/70 text-xs uppercase text-ink-muted">
                   <th className="py-2.5 px-4">Member</th>
                   <th className="py-2.5 px-4">Email</th>
                   <th className="py-2.5 px-4">Role</th>
@@ -194,8 +194,8 @@ export default function Team() {
                         <span
                           className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                             member.is_active
-                              ? "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/35"
-                              : "bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/35"
+                              ? "bg-priority-green-soft text-priority-green-ink border-priority-green/35"
+                              : "bg-terracotta-soft text-terracotta-ink border-terracotta/35"
                           }`}
                         >
                           {member.is_active ? "Active" : "Inactive"}

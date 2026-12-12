@@ -14,8 +14,11 @@ from app.database import get_db, init_db
 from app.routes.analytics import router as analytics_router
 from app.routes.auth import router as auth_router
 from app.routes.emails import router as emails_router
+from app.routes.gmail import router as gmail_router
+from app.routes.incidents import router as incidents_router
 from app.routes.organizations import router as organizations_router
 from app.routes.settings import router as settings_router
+from app.routes.sla import router as sla_router
 from app.routes.tickets import router as tickets_router
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -52,8 +55,11 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(organizations_router)
 app.include_router(emails_router)
+app.include_router(gmail_router)
 app.include_router(tickets_router)
 app.include_router(settings_router)
+app.include_router(sla_router)
+app.include_router(incidents_router)
 app.include_router(analytics_router)
 
 

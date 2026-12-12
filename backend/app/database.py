@@ -108,19 +108,52 @@ def _ensure_sqlite_columns(target_engine: Engine) -> None:
     inspector = inspect(target_engine)
     table_columns = {
         "organizations": {
+            "owner_user_id": "INTEGER",
+            "is_personal": "BOOLEAN NOT NULL DEFAULT 0",
             "custom_config": "JSON",
         },
+        "users": {
+            "industry": "VARCHAR(64) NOT NULL DEFAULT 'ecommerce'",
+            "preferences": "JSON",
+        },
         "tickets": {
+            "user_id": "INTEGER REFERENCES users(id) ON DELETE CASCADE",
             "organization_id": "INTEGER REFERENCES organizations(id) ON DELETE CASCADE",
             "assigned_to_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
+            "incident_id": "INTEGER REFERENCES incidents(id) ON DELETE SET NULL",
+            "urgency_score": "FLOAT NOT NULL DEFAULT 0.0",
+            "urgency_factors": "JSON",
+            "manual_priority_override": "BOOLEAN NOT NULL DEFAULT 0",
+            "manual_category_override": "BOOLEAN NOT NULL DEFAULT 0",
+            "is_escalated": "BOOLEAN NOT NULL DEFAULT 0",
+            "escalated_at": "DATETIME",
         },
         "emails": {
+            "user_id": "INTEGER REFERENCES users(id) ON DELETE CASCADE",
             "organization_id": "INTEGER REFERENCES organizations(id) ON DELETE CASCADE",
+            "gmail_message_id": "VARCHAR(255)",
+            "gmail_thread_id": "VARCHAR(255)",
+            "recipient_email": "VARCHAR(255)",
+            "cleaned_body": "TEXT",
+            "html_body_safe": "TEXT",
+            "headers_json": "JSON",
+            "email_category": "VARCHAR(64)",
+            "flags": "JSON",
+            "needs_review": "BOOLEAN NOT NULL DEFAULT 0",
+            "is_read": "BOOLEAN NOT NULL DEFAULT 0",
+            "is_opened": "BOOLEAN NOT NULL DEFAULT 0",
+            "opened_at": "DATETIME",
+            "manual_category_override": "BOOLEAN NOT NULL DEFAULT 0",
+            "manual_priority_override": "BOOLEAN NOT NULL DEFAULT 0",
+            "manual_flag_override": "BOOLEAN NOT NULL DEFAULT 0",
+            "source": "VARCHAR(32) NOT NULL DEFAULT 'manual'",
         },
         "settings": {
+            "user_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
             "organization_id": "INTEGER REFERENCES organizations(id) ON DELETE CASCADE",
         },
         "activities": {
+            "user_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
             "organization_id": "INTEGER REFERENCES organizations(id) ON DELETE CASCADE",
         },
     }
@@ -164,6 +197,7 @@ def _ensure_sqlite_columns(target_engine: Engine) -> None:
                         """
                         CREATE TABLE settings_new (
                             id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
                             organization_id INTEGER REFERENCES organizations(id) ON DELETE CASCADE,
                             category VARCHAR(64) NOT NULL,
                             sla_hours INTEGER NOT NULL DEFAULT 24,
@@ -179,11 +213,11 @@ def _ensure_sqlite_columns(target_engine: Engine) -> None:
                     text(
                         """
                         INSERT INTO settings_new (
-                            id, organization_id, category, sla_hours,
+                            id, user_id, organization_id, category, sla_hours,
                             warning_minutes, thread_similarity_threshold, auto_escalate
                         )
                         SELECT
-                            id, organization_id, category, sla_hours,
+                            id, user_id, organization_id, category, sla_hours,
                             warning_minutes, thread_similarity_threshold, auto_escalate
                         FROM settings
                         """
@@ -198,6 +232,14 @@ def _ensure_sqlite_columns(target_engine: Engine) -> None:
                     text("CREATE INDEX IF NOT EXISTS ix_settings_category ON settings (category)")
                 )
                 conn.execute(text("PRAGMA foreign_keys=ON"))
+
+        if "emails" in existing_tables:
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_emails_user_gmail_msgid "
+                    "ON emails (user_id, gmail_message_id)"
+                )
+            )
 
 
 def seed_default_organization_and_users(db: Session) -> int:

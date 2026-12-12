@@ -50,12 +50,12 @@ function VolumeSparkline({ points }) {
     <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-10 overflow-visible" aria-hidden="true">
       <defs>
         <linearGradient id="sparkWave" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#32B5FF" stopOpacity="0.45" />
-          <stop offset="100%" stopColor="#1265D8" stopOpacity="0.0" />
+          <stop offset="0%" stopColor="#20B8C0" stopOpacity="0.3" />
+          <stop offset="100%" stopColor="#20B8C0" stopOpacity="0.02" />
         </linearGradient>
       </defs>
       <path d={areaPath} fill="url(#sparkWave)" />
-      <path d={linePath} fill="none" stroke="#32B5FF" strokeWidth="2" strokeLinecap="round" />
+      <path d={linePath} fill="none" stroke="#20B8C0" strokeWidth="2.2" strokeLinecap="round" />
     </svg>
   );
 }
@@ -69,7 +69,11 @@ function OpenDotMatrix({ openCount = 0, totalCount = 0 }) {
         <span
           key={i}
           className={`h-1.5 w-1.5 rounded-full ${
-            i < activeDots ? "bg-neon shadow-[0_0_6px_rgba(50,181,255,0.75)]" : "bg-line/70"
+            i < activeDots
+              ? i % 2 === 0
+                ? "bg-[#20B8C0]"
+                : "bg-slate-200"
+              : "bg-white/15"
           }`}
         />
       ))}
@@ -107,14 +111,14 @@ function RiskNodeLine({ critical = 0, overdue = 0, approaching = 0, open = 0 }) 
   return (
     <div className="space-y-1">
       <svg viewBox="0 0 200 40" className="w-full h-8 overflow-visible" aria-hidden="true">
-        <path d={d} fill="none" stroke="#8BCBFF" strokeWidth="1.6" strokeOpacity="0.7" />
+        <path d={d} fill="none" stroke="#94A3B8" strokeWidth="1.6" />
         {pts.map((p, idx) => (
           <circle
             key={idx}
             cx={p.x}
             cy={p.y}
             r="3"
-            fill={idx >= 2 && (critical + overdue > 0) ? "#EF4444" : "#8BCBFF"}
+            fill={idx >= 2 && (critical + overdue > 0) ? "#EF4444" : "#20B8C0"}
           />
         ))}
       </svg>
@@ -170,14 +174,14 @@ export default function Dashboard() {
               type="button"
               onClick={loadDashboard}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg border border-electric/25 bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:border-electric/50 disabled:opacity-60 transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#182740] px-3.5 py-2 text-sm font-medium text-[#F7F8FA] hover:border-[#20B8C0] disabled:opacity-60 transition-colors"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               <span>Refresh</span>
             </button>
             <Link
               to="/inbox"
-              className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow px-3.5 py-2 text-sm font-medium text-ink transition-all"
+              className="inline-flex items-center gap-2 rounded-lg me-primary-glow px-3.5 py-2 text-sm font-medium text-white transition-all"
             >
               <Inbox className="h-4 w-4" />
               <span>Open Smart Inbox</span>
@@ -199,14 +203,14 @@ export default function Dashboard() {
             <StatCard
               label="Total Emails"
               value={overview.total_emails}
-              hint={`${overview.duplicates_prevented} duplicates blocked`}
+              hint={`${overview.unread_emails ?? 0} unread · ${overview.duplicates_prevented} duplicates blocked`}
               live
               visual={<VolumeSparkline points={overview.daily_volume} />}
             />
             <StatCard
-              label="Open Tickets"
+              label="Open Support Tickets"
               value={overview.open_tickets}
-              hint={`${overview.merged_followups} follow-ups merged`}
+              hint={`${overview.total_tickets} total · ${overview.merged_followups} follow-ups merged`}
               icon={Ticket}
               accent="forest"
               visual={
@@ -236,7 +240,7 @@ export default function Dashboard() {
             <StatCard
               label="Critical & Overdue"
               value={`${overview.critical_tickets} / ${overview.overdue_tickets}`}
-              hint={`${overview.approaching_tickets} approaching deadline`}
+              hint={`${overview.high_priority_tickets ?? 0} high · ${overview.approaching_tickets} warning · ${overview.active_incidents || 0} incident(s)`}
               icon={AlertOctagon}
               accent="terracotta"
               visual={
@@ -250,6 +254,89 @@ export default function Dashboard() {
             />
           </div>
 
+          {/* Dual-System Live Operational Strips: Email Management + Support Triage */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="me-card rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">Email Intelligence Queue</h2>
+                  <p className="text-xs text-ink-muted">Click any counter to open filtered Smart Inbox</p>
+                </div>
+                <Link to="/inbox" className="text-xs font-medium text-[#0E7C82] hover:underline">
+                  Smart Inbox
+                </Link>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+                {[
+                  { label: "Total", value: overview.total_emails, to: "/inbox" },
+                  { label: "Unread", value: overview.unread_emails ?? 0, to: "/inbox?read_status=unread" },
+                  { label: "Important", value: overview.important_emails ?? 0, to: "/inbox?flag=important" },
+                  { label: "Critical", value: overview.critical_emails ?? 0, to: "/inbox?urgency=critical" },
+                  { label: "Spam", value: overview.spam_emails ?? 0, to: "/inbox?category=spam" },
+                  { label: "Needs Review", value: overview.needs_review_emails ?? 0, to: "/inbox?needs_review=true" },
+                ].map((item) => (
+                  <Link
+                    key={item.label}
+                    to={item.to}
+                    className="rounded-lg border border-line bg-canvas hover:border-[#20B8C0] px-2 py-2.5 transition-colors"
+                  >
+                    <div className="text-base font-bold text-ink tabular-nums">{item.value}</div>
+                    <div className="text-[11px] text-ink-muted truncate">{item.label}</div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+
+            <section className="me-card rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">Customer Support Triage</h2>
+                  <p className="text-xs text-ink-muted">Interconnected ticket, SLA, and Pulse status</p>
+                </div>
+                <Link to="/tickets" className="text-xs font-medium text-[#0E7C82] hover:underline">
+                  All Tickets
+                </Link>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+                {[
+                  { label: "Tickets", value: overview.total_tickets, to: "/tickets" },
+                  { label: "Open", value: overview.open_tickets, to: "/board" },
+                  { label: "Critical", value: overview.critical_tickets, to: "/tickets?urgency=critical" },
+                  { label: "High Prio", value: overview.high_priority_tickets ?? 0, to: "/tickets?urgency=high" },
+                  { label: "SLA Warn", value: overview.approaching_tickets, to: "/board" },
+                  { label: "Incidents", value: overview.active_incidents || 0, to: "/incidents" },
+                ].map((item) => (
+                  <Link
+                    key={item.label}
+                    to={item.to}
+                    className="rounded-lg border border-line bg-canvas hover:border-[#20B8C0] px-2 py-2.5 transition-colors"
+                  >
+                    <div className="text-base font-bold text-ink tabular-nums">{item.value}</div>
+                    <div className="text-[11px] text-ink-muted truncate">{item.label}</div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          </div>
+
+          {(overview.active_incidents || 0) > 0 && (
+            <div className="rounded-xl border border-terracotta/40 bg-terracotta-soft px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-sm text-terracotta-ink">
+                <AlertOctagon className="h-4 w-4 shrink-0" />
+                <span>
+                  <strong>MailPilot Pulse Alert:</strong> {overview.active_incidents} active
+                  cross-customer incident cluster{overview.active_incidents === 1 ? "" : "s"} detected.
+                </span>
+              </div>
+              <Link
+                to="/incidents"
+                className="rounded-lg bg-terracotta px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 transition-opacity"
+              >
+                Review in Incident Radar
+              </Link>
+            </div>
+          )}
+
           {overview.total_emails === 0 ? (
             <EmptyState
               icon={Inbox}
@@ -258,7 +345,7 @@ export default function Dashboard() {
               action={
                 <Link
                   to="/inbox"
-                  className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow px-4 py-2 text-sm font-medium text-ink transition-all"
+                  className="inline-flex items-center gap-2 rounded-lg me-primary-glow px-4 py-2 text-sm font-medium text-white transition-all"
                 >
                   <Inbox className="h-4 w-4" />
                   <span>Go to Smart Inbox</span>
@@ -274,7 +361,7 @@ export default function Dashboard() {
                     title="Tickets by Urgency"
                     subtitle="Red: Critical/High · Yellow: Medium · Green: Low"
                     headerRight={
-                      <span className="rounded-md border border-electric/25 bg-nav px-2 py-0.5 text-[11px] text-ice">
+                      <span className="rounded-md border border-[#20B8C0]/35 bg-sage px-2 py-0.5 text-[11px] font-medium text-ice">
                         Live
                       </span>
                     }
@@ -288,7 +375,7 @@ export default function Dashboard() {
                     title="Triage Pipeline & Email Volume (IST)"
                     subtitle="Inbound funnel efficiency and daily message vs ticket velocity"
                     headerRight={
-                      <span className="rounded-md border border-electric/25 bg-nav px-2 py-0.5 text-[11px] text-ink-muted">
+                      <span className="rounded-md border border-line bg-canvas px-2 py-0.5 text-[11px] text-ink-muted">
                         Asia/Kolkata
                       </span>
                     }
@@ -328,14 +415,14 @@ export default function Dashboard() {
                         ].map((stage) => (
                           <div
                             key={stage.step}
-                            className="rounded-lg border border-line/70 bg-nav/60 px-2.5 py-2"
+                            className="rounded-lg border border-line bg-canvas px-2.5 py-2"
                           >
                             <div className="text-[11px] text-ink-muted">{stage.step}</div>
                             <div className="mt-0.5 flex items-baseline justify-between gap-1">
                               <span className="text-base font-semibold text-ink tabular-nums">
                                 {stage.val}
                               </span>
-                              <span className="rounded border border-electric/25 bg-surface px-1.5 py-0.5 text-[10px] text-ice tabular-nums">
+                              <span className="rounded border border-[#20B8C0]/30 bg-sage px-1.5 py-0.5 text-[10px] font-medium text-ice tabular-nums">
                                 {stage.pct}
                               </span>
                             </div>
@@ -345,9 +432,9 @@ export default function Dashboard() {
 
                       <EmailVolumeChart data={overview.daily_volume} />
 
-                      <div className="flex items-center justify-between rounded-lg border border-electric/20 bg-nav/70 px-3 py-2 text-xs">
+                      <div className="flex items-center justify-between rounded-lg border border-line bg-canvas px-3 py-2 text-xs">
                         <span className="text-ink-muted">Overall Resolution Rate</span>
-                        <span className="font-semibold text-[#22C55E] tabular-nums">
+                        <span className="font-semibold text-ice tabular-nums">
                           {overview.total_tickets > 0
                             ? `${((overview.resolved_tickets / overview.total_tickets) * 100).toFixed(1)}%`
                             : "0.0%"}
@@ -377,7 +464,7 @@ export default function Dashboard() {
                 <section className="me-card rounded-xl p-5 space-y-3 flex flex-col">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-ink">Recent Triage Activity</h2>
-                    <Link to="/tickets" className="text-xs font-medium text-ice hover:text-neon">
+                    <Link to="/tickets" className="text-xs font-medium text-ice hover:text-[#20B8C0]">
                       View all
                     </Link>
                   </div>
@@ -388,7 +475,7 @@ export default function Dashboard() {
                       {overview.recent_activity.slice(0, 5).map((act) => (
                         <li
                           key={act.id}
-                          className="text-xs border-l-2 border-electric pl-3 py-0.5"
+                          className="text-xs border-l-2 border-[#20B8C0] pl-3 py-0.5"
                         >
                           <div className="text-ink line-clamp-2">{act.description}</div>
                           <div className="text-[11px] text-ink-muted mt-0.5">
@@ -403,16 +490,16 @@ export default function Dashboard() {
 
               {/* Row 4: Tickets Requiring Attention Table (matching reference bottom strip) */}
               <section className="me-card rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-line flex items-center justify-between gap-3">
+                <div className="bg-[#101B2D] text-[#F7F8FA] px-5 py-4 border-b border-[#1E2F4A] flex items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-sm font-semibold text-ink">
+                    <h2 className="text-sm font-semibold text-white">
                       Tickets Requiring Immediate Attention
                     </h2>
-                    <p className="text-xs text-ink-muted">
+                    <p className="text-xs text-slate-300">
                       Active critical/high severity issues and nearest SLA deadlines.
                     </p>
                   </div>
-                  <Link to="/board" className="text-xs font-medium text-ice hover:text-neon">
+                  <Link to="/board" className="text-xs font-medium text-[#20B8C0] hover:underline">
                     Open Action Board
                   </Link>
                 </div>
@@ -426,7 +513,7 @@ export default function Dashboard() {
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-line bg-nav/80 text-[11px] uppercase tracking-wider text-ink-muted">
+                        <tr className="border-b border-line bg-surface-muted/70 text-[11px] uppercase tracking-wider text-ink-muted">
                           <th className="py-2.5 px-4">Ticket</th>
                           <th className="py-2.5 px-4">Customer &amp; Subject</th>
                           <th className="py-2.5 px-4">Category</th>
@@ -434,7 +521,7 @@ export default function Dashboard() {
                           <th className="py-2.5 px-4">SLA Timer</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-line/60">
+                      <tbody className="divide-y divide-line">
                         {[
                           ...overview.critical_priority_tickets,
                           ...overview.upcoming_sla_deadlines.filter(
@@ -443,11 +530,11 @@ export default function Dashboard() {
                         ]
                           .slice(0, 6)
                           .map((t) => (
-                            <tr key={t.id} className="hover:bg-nav/60 transition-colors">
+                            <tr key={t.id} className="hover:bg-canvas transition-colors">
                               <td className="py-2.5 px-4 whitespace-nowrap">
                                 <Link
                                   to={`/tickets/${t.id}`}
-                                  className="font-semibold text-ice hover:text-neon hover:underline tabular-nums"
+                                  className="font-semibold text-ice hover:text-[#20B8C0] hover:underline tabular-nums"
                                 >
                                   {t.ticket_number}
                                 </Link>
@@ -455,7 +542,7 @@ export default function Dashboard() {
                               <td className="py-2.5 px-4 max-w-md">
                                 <Link
                                   to={`/tickets/${t.id}`}
-                                  className="font-medium text-ink hover:text-neon block truncate"
+                                  className="font-medium text-ink hover:text-[#20B8C0] block truncate"
                                 >
                                   {t.subject}
                                 </Link>

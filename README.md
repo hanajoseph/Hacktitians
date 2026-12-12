@@ -1,65 +1,119 @@
-# MailPilot — Smart Email Triage & Action Board
+# MailPilot — AI-Powered Email Intelligence & Customer Support Triage
 
-> HackIgnite 1.0 · Problem Statement PS01 · Documentation-first build
+> HackIgnite 1.0 · Problem Statement PS01 · Production-style Full-Stack SaaS
 
-MailPilot is a full-stack support operations application that turns incoming customer-support emails into classified, prioritized, trackable tickets. It supports pasted emails, CSV/JSON imports, synthetic sample inboxes, context-aware follow-up threading, duplicate prevention, SLA tracking, editable reply drafts, and an action board.
+MailPilot combines two interconnected operational systems in one persistent SQLite-backed FastAPI + React platform:
+1. **Intelligent Email Management:** Private workspace accounts & organization profiles, optional Google OAuth 2.0 + incremental `historyId` Gmail sync, 10-category Email Intelligence classification (`Personal`, `Professional / Work`, `Transactional`, `Promotional`, `Shopping`, `Financial / Security`, `Healthcare`, `Notifications`, `Spam`, `Other`) with confidence & `Needs Review`, contextual negation handling, flags (`Starred`, `Important`, `Urgent`, `Critical`, `Spam`, `Promotional`), WhatsApp-style read/unread tracking, and combined backend search, filtering, sorting, and pagination.
+2. **Customer Support Triage & MailPilot Pulse:** Selective support ticket creation, quote/signature-cleaned duplicate prevention, strict Rule A/B/C TF-IDF email threading, dynamic urgency scoring + **"Why This Priority?"** evidence panel, original-timestamp SLA engine with 75%-elapsed escalation and a non-destructive **`+4 Hours`** hackathon simulator, **MailPilot Pulse** outage clustering (`3+` distinct customers within 1 hour), tone-selectable safe reply drafts + explicitly confirmed Gmail sending, ticket merge/split, and structured human-override `AuditLog` history.
 
-## The single source of truth
+---
 
-Before changing code, read these documents in order:
+## Tech stack
 
-1. `PROJECT_CONTEXT.md` — what we are building and the boundaries.
-2. `UI_UX_GUIDELINES.md` — visual identity and interaction rules.
-3. `AGENTS.md` — mandatory instructions for Antigravity and any coding agent.
-4. `IMPLEMENTATION_PLAN.md` — phases, task order, and acceptance gates.
-5. `TASK_WORKFLOW.md` — how to work on exactly one task at a time.
+- **Frontend:** React 18, Vite 6, React Router 7, Tailwind CSS 3, Recharts, Lucide React (`#101B2D` Deep Navy / `#F7F8FA` Clean Off-White / `#20B8C0` Teal Cyan)
+- **Backend:** Python 3.11+, FastAPI, SQLAlchemy 2, Pydantic 2, custom deterministic + Naive Bayes + TF-IDF NLP services (`Asia/Kolkata` display, UTC storage)
+- **Database:** Persistent local SQLite (`backend/mailpilot.db`)
+- **Security:** `scrypt` salted password hashing, SHA-256 session tokens, Fernet encrypted OAuth tokens, HMAC-signed OAuth CSRF state, HTML XSS sanitization
 
-If instructions conflict, follow this priority:
-1. The official HackIgnite PS01 requirements and safety constraints.
-2. `PROJECT_CONTEXT.md` for product scope and data integrity.
-3. `AGENTS.md` for agent behaviour.
-4. `UI_UX_GUIDELINES.md` for visual decisions.
-5. `IMPLEMENTATION_PLAN.md` for sequencing.
+---
 
-## Quick start for the agent
+## Project structure
 
-Open the repository root in Antigravity. Paste the bootstrap prompt from the end of this README. The agent must inspect the repository first and must not overwrite unrelated work.
+```text
+Hacktitans/
+├── backend/
+│   ├── app/
+│   │   ├── routes/         # auth, organizations, emails, gmail, tickets, sla, incidents, analytics, settings
+│   │   ├── services/       # classifier, email_intelligence, sentiment, extractor, duplicate, threading,
+│   │   │                   # sla, reply_generator, outage_detector, gmail_service, gmail_crypto, html_sanitizer
+│   │   ├── database.py     # SQLite engine, migration-safe init & demo seeding
+│   │   ├── models.py       # Organization, User, GmailConnection, Incident, Ticket, Email, Settings, Activity, AuditLog
+│   │   └── schemas.py      # Pydantic v2 validation schemas
+│   ├── tests/              # 23 pytest test modules (78 unit, security & integration tests)
+│   ├── requirements.txt
+│   └── .env.example
+├── frontend/
+│   └── src/
+│       ├── components/     # Sidebar, Topbar, StatCard, EmailCard, TicketCard, SLATimer, SimulationBanner, Charts, GmailConnectionCard
+│       ├── pages/          # Dashboard, Inbox, TicketBoard, Tickets, TicketDetails, IncidentRadar, Analytics, Team, Settings, Login
+│       └── services/api.js
+├── sample_data/            # Synthetic multi-industry datasets (JSON & CSV)
+├── start.bat               # Windows one-click backend + frontend launcher
+└── README.md
+```
 
-## Suggested stack
+---
 
-- Frontend: React + Vite + JavaScript + React Router
-- Styling: Tailwind CSS (or a consistent CSS approach if the repo already has one)
-- Charts: Recharts
-- Icons: Lucide React
-- Backend: Python + FastAPI + Pydantic + SQLAlchemy
-- Database: SQLite for the hackathon MVP
-- Tests: pytest for backend logic; appropriate frontend checks
+## Setup & run instructions
 
-Do not introduce additional frameworks or services without explaining why and asking first if the change affects the architecture.
+### Option A — Windows launcher (`start.bat`)
+Double-click `start.bat` or run from the repository root:
+```bat
+start.bat
+```
+It verifies Python and Node.js, initializes `backend\.venv` if missing, installs dependencies, starts FastAPI (`127.0.0.1:8000`) and Vite (`localhost:5173`), and opens your browser.
 
-## Core user journey
+### Option B — Manual startup
+**Backend:**
+```powershell
+cd backend
+..\backend\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -u -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
 
-1. Operator opens Smart Inbox.
-2. Operator pastes an email, uploads CSV/JSON, or loads the sample inbox.
-3. System validates and processes each message.
-4. System classifies category, urgency, and sentiment; extracts supported details.
-5. System checks duplicate identity and possible relationship to an existing ticket.
-6. A new ticket is created, or a follow-up is appended to the matching ticket.
-7. SLA deadline and status are calculated.
-8. Operator reviews the ticket, edits a reply draft, changes workflow status, and resolves it.
-9. Dashboard and analytics reflect persisted database changes.
+**Frontend:**
+```powershell
+cd frontend
+npm install
+npm run dev
+```
 
-## Run instructions
-
-The agent must create and verify exact commands for this repository. Do not assume a `start.bat` works until it has been run successfully.
-
-Expected local development URLs (unless the existing project uses different ports):
+**Local URLs:**
 - Frontend: `http://localhost:5173`
-- Backend: `http://localhost:8000`
-- API docs: `http://localhost:8000/docs`
+- Backend Health: `http://127.0.0.1:8000/api/health`
+- Interactive Swagger API Docs: `http://127.0.0.1:8000/docs`
 
-## Bootstrap prompt for Antigravity
+---
 
-Copy this prompt into Antigravity after placing these documentation files in the repository root:
+## Environment variables (`backend/.env`)
 
-> Read `README.md`, `PROJECT_CONTEXT.md`, `UI_UX_GUIDELINES.md`, `AGENTS.md`, `IMPLEMENTATION_PLAN.md`, and `TASK_WORKFLOW.md` completely. Inspect the existing repository and report what already exists. Do not create or modify application code yet. Do not delete, rename, overwrite, reset, or push anything. Summarize the product, architecture, visual theme, task sequence, and risks in beginner-friendly language. Then identify only the first incomplete task in `IMPLEMENTATION_PLAN.md` and propose its exact files, steps, and acceptance checks. Wait for my approval before implementing that task. Work on one task at a time and stop after its tests pass.
+Copy `backend/.env.example` to `backend/.env` before enabling live Google Gmail OAuth:
+- `DATABASE_URL` — defaults to `sqlite:///./mailpilot.db`
+- `CORS_ORIGINS` — allowed frontend origins (`http://localhost:5173,http://127.0.0.1:5173`)
+- `FRONTEND_URL` — redirect base URL after OAuth callback (`http://localhost:5173`)
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` — required only for live Google Gmail OAuth 2.0 sync and sending (`http://127.0.0.1:8000/api/gmail/callback`)
+- `GMAIL_TOKEN_ENCRYPTION_KEY`, `OAUTH_STATE_SECRET` — Fernet encryption key and CSRF state signing secret
+
+All core ingestion, classification, threading, SLA simulation, reply drafting, and Pulse clustering workflows work offline with synthetic data without external API keys.
+
+---
+
+## Demo login credentials
+
+- **Administrator:** `admin@mailpilot.demo` / `Admin@123` (full workspace settings, team, demo reset, organization switch)
+- **Manager:** `manager@mailpilot.demo` / `Manager@123` (team tickets, escalations, analytics)
+- **Support Agent:** `agent@mailpilot.demo` / `Agent@123` (process emails, drafts, status updates, internal notes)
+
+You can also register a private isolated single-user workspace directly from `/login` (**Create Organization / Personal Workspace**).
+
+---
+
+## Testing commands
+
+**Backend test suite (78 tests):**
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -u -m pytest -v
+```
+
+**Frontend production bundle check:**
+```powershell
+cd frontend
+npm run build
+```
+
+---
+
+## Source documentation hierarchy
+
+Core project rules and context remain in [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md), [UI_UX_GUIDELINES.md](UI_UX_GUIDELINES.md), [AGENTS.md](AGENTS.md), [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md), and [TASK_WORKFLOW.md](TASK_WORKFLOW.md).

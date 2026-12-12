@@ -173,9 +173,31 @@ export function updateTicket(ticketId, payload) {
   });
 }
 
-export function generateTicketReply(ticketId) {
+export function generateTicketReply(ticketId, tone = "professional") {
   return apiRequest(`/api/tickets/${ticketId}/generate-reply`, {
     method: "POST",
+    body: JSON.stringify({ tone }),
+  });
+}
+
+export function sendTicketReply(ticketId, payload) {
+  return apiRequest(`/api/tickets/${ticketId}/send-reply`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function mergeTickets(ticketId, payload) {
+  return apiRequest(`/api/tickets/${ticketId}/merge`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function splitTicket(ticketId, payload) {
+  return apiRequest(`/api/tickets/${ticketId}/split`, {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 
@@ -258,6 +280,24 @@ export function onboardWorkspace(payload) {
   });
 }
 
+export function registerAccount(payload) {
+  return apiRequest("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchUserPreferences() {
+  return apiRequest("/api/auth/preferences");
+}
+
+export function updateUserPreferences(payload) {
+  return apiRequest("/api/auth/preferences", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function logoutUser() {
   return apiRequest("/api/auth/logout", {
     method: "POST",
@@ -288,4 +328,112 @@ export function updateCurrentOrganization(payload) {
 
 export function fetchTeamUsers() {
   return apiRequest("/api/users");
+}
+
+export function fetchGmailStatus() {
+  return apiRequest("/api/gmail/status");
+}
+
+export function fetchGmailAuthUrl() {
+  return apiRequest("/api/gmail/auth-url");
+}
+
+export function syncGmailMailbox(payload = {}) {
+  return apiRequest("/api/gmail/sync", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function disconnectGmailMailbox() {
+  return apiRequest("/api/gmail/disconnect", {
+    method: "POST",
+  });
+}
+
+export function updateEmailOverrides(emailId, payload) {
+  return apiRequest(`/api/emails/${emailId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function reEvaluateEmails() {
+  return apiRequest("/api/emails/re-evaluate", {
+    method: "POST",
+  });
+}
+
+export function fetchEmailFeed(params = {}) {
+  return apiRequest(`/api/emails/feed${buildQuery(params)}`);
+}
+
+export function searchGlobalWorkspace(q, limit = 6) {
+  return apiRequest(`/api/emails/search${buildQuery({ q, limit })}`);
+}
+
+export function openEmailRecord(emailId) {
+  return apiRequest(`/api/emails/${emailId}/open`, {
+    method: "POST",
+  });
+}
+
+export function setEmailReadState(emailId, isRead) {
+  return apiRequest(`/api/emails/${emailId}/read`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_read: Boolean(isRead) }),
+  });
+}
+
+export function bulkSetEmailsRead(emailIds, isRead = true) {
+  return apiRequest("/api/emails/bulk-read", {
+    method: "POST",
+    body: JSON.stringify({ email_ids: emailIds, is_read: Boolean(isRead) }),
+  });
+}
+
+export function createTicketFromEmail(emailId) {
+  return apiRequest(`/api/emails/${emailId}/create-ticket`, {
+    method: "POST",
+  });
+}
+
+export function fetchSlaSimulationStatus() {
+  return apiRequest("/api/sla/simulation");
+}
+
+export function advanceSlaSimulation(advanceHours = 4) {
+  return apiRequest("/api/sla/simulate", {
+    method: "POST",
+    body: JSON.stringify({ advance_hours: advanceHours, reset: false }),
+  });
+}
+
+export function resetSlaSimulation() {
+  return apiRequest("/api/sla/simulate", {
+    method: "POST",
+    body: JSON.stringify({ advance_hours: 0, reset: true }),
+  });
+}
+
+export function fetchIncidents(statusFilter = "all") {
+  const qs = statusFilter && statusFilter !== "all" ? `?status=${encodeURIComponent(statusFilter)}` : "";
+  return apiRequest(`/api/incidents${qs}`);
+}
+
+export function scanIncidents() {
+  return apiRequest("/api/incidents/scan", {
+    method: "POST",
+  });
+}
+
+export function updateIncidentStatus(incidentId, status, reason = null) {
+  return apiRequest(`/api/incidents/${incidentId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status, reason: reason || null }),
+  });
+}
+
+export function fetchAuditLogs(params = {}) {
+  return apiRequest(`/api/audit-logs${buildQuery(params)}`);
 }
