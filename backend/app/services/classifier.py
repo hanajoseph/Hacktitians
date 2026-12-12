@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 import re
+from typing import Any
+
+from app.services.industry_profiles import INDUSTRY_DOMAIN_SIGNALS
 
 VALID_CATEGORIES = ("bug_report", "refund_request", "general_inquiry", "spam")
 
@@ -56,14 +59,20 @@ class ClassificationResult:
     confidence: float
     reasoning_tags: list[str]
     scores: dict[str, float]
+    domain_intent: str | None = None
 
 
-def classify_email(subject: str, body: str) -> ClassificationResult:
+def classify_email(
+    subject: str,
+    body: str,
+    *,
+    industry: str = "ecommerce",
+    custom_config: dict[str, Any] | None = None,
+) -> ClassificationResult:
     """Classify an email into bug_report, refund_request, general_inquiry, or spam.
 
-    Subject matches receive a 1.4x weight boost; multiple distinct matches in a
-    category add a multi-signal bonus so single weak hits do not dominate alone.
-    Ambiguous emails with no strong category signal fall back to ``general_inquiry``.
+    Applies baseline PS01 weighted patterns plus optional organization industry
+    domain signals and custom category keyword rules.
     """
     subject_text = (subject or "").strip()
     body_text = (body or "").strip()
@@ -71,6 +80,7 @@ def classify_email(subject: str, body: str) -> ClassificationResult:
     scores: dict[str, float] = {cat: 0.0 for cat in VALID_CATEGORIES}
     matched_tags: dict[str, list[str]] = {cat: [] for cat in VALID_CATEGORIES}
     hit_counts: dict[str, int] = {cat: 0 for cat in VALID_CATEGORIES}
+    domain_hits: dict[str, list[str]] = {cat: [] for cat in VALID_CATEGORIES}
 
     for category, patterns in CATEGORY_RULES.items():
         for regex, weight, label in patterns:
@@ -91,6 +101,42 @@ def classify_email(subject: str, body: str) -> ClassificationResult:
         if hit_counts[category] >= 2:
             scores[category] += round(0.6 * (hit_counts[category] - 1), 2)
 
+    # Apply industry-specific domain signals mapped to baseline categories
+    for regex, baseline_cat, weight, label in INDUSTRY_DOMAIN_SIGNALS.get(
+        (industry or "ecommerce").lower(), []
+    ):
+        in_subject = bool(regex.search(subject_text))
+        in_body = bool(regex.search(body_text))
+        if not (in_subject or in_body):
+            continue
+        hit_counts[baseline_cat] += 1
+        if in_subject:
+            scores[baseline_cat] += round(weight * 1.35, 2)
+            matched_tags[baseline_cat].append(f"industry_subject:{label}")
+        if in_body:
+            scores[baseline_cat] += weight
+            matched_tags[baseline_cat].append(f"industry_body:{label}")
+        domain_hits[baseline_cat].append(label)
+
+    # Apply custom workspace category keyword rules
+    for rule in (custom_config or {}).get("custom_categories") or []:
+        if not isinstance(rule, dict):
+            continue
+        baseline_cat = rule.get("baseline_category", "general_inquiry")
+        if baseline_cat not in scores:
+            continue
+        keywords = [str(k).strip() for k in (rule.get("keywords") or []) if str(k).strip()]
+        rule_key = str(rule.get("key") or "custom").strip()
+        for kw in keywords:
+            pat = re.compile(rf"\b{re.escape(kw)}\b", re.I)
+            in_subject = bool(pat.search(subject_text))
+            in_body = bool(pat.search(body_text))
+            if in_subject or in_body:
+                hit_counts[baseline_cat] += 1
+                scores[baseline_cat] += 3.2 if in_subject else 2.4
+                matched_tags[baseline_cat].append(f"custom:{rule_key}:{kw}")
+                domain_hits[baseline_cat].append(f"custom:{rule_key}")
+
     rounded_scores = {cat: round(val, 2) for cat, val in scores.items()}
     ranked = sorted(
         VALID_CATEGORIES,
@@ -110,6 +156,7 @@ def classify_email(subject: str, body: str) -> ClassificationResult:
             confidence=40.0,
             reasoning_tags=tags,
             scores=rounded_scores,
+            domain_intent=None,
         )
 
     # Confidence scales from base signal strength and margin over runner-up, clamped [0, 100]
@@ -124,10 +171,12 @@ def classify_email(subject: str, body: str) -> ClassificationResult:
 
     confidence = round(max(0.0, min(100.0, raw_confidence)), 1)
     tags = matched_tags[top_cat] + [f"top_score:{top_cat}={top_score}"]
+    detected_domain = domain_hits[top_cat][0] if domain_hits[top_cat] else None
 
     return ClassificationResult(
         category=top_cat,
         confidence=confidence,
         reasoning_tags=tags,
         scores=rounded_scores,
+        domain_intent=detected_domain,
     )

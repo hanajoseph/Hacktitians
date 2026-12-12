@@ -1,11 +1,11 @@
-"""Ticket retrieval and workflow API routes (TASK-11)."""
+"""Ticket retrieval and workflow API routes."""
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db, utc_now
-from app.models import Activity, Ticket
+from app.models import Activity, Organization, Settings, Ticket, User, UserSession
 from app.schemas import (
     TicketDetailResponse,
     TicketReopenRequest,
@@ -14,23 +14,24 @@ from app.schemas import (
     TicketSummaryResponse,
     TicketUpdateRequest,
 )
+from app.services.auth import get_current_context
 from app.services.duplicate import normalize_subject
 from app.services.reply_generator import generate_reply_draft
 from app.services.sla import (
-    apply_sla_escalation,
     as_utc,
     calculate_sla_deadline,
+    compute_sla_state,
     load_settings_map,
 )
 
 router = APIRouter(prefix="/api/tickets", tags=["Tickets"])
 
 
-def _get_ticket_or_404(db: Session, ticket_id: int) -> Ticket:
+def _get_ticket_or_404(db: Session, ticket_id: int, organization_id: int) -> Ticket:
     ticket = (
         db.query(Ticket)
         .options(selectinload(Ticket.emails), selectinload(Ticket.activities))
-        .filter(Ticket.id == ticket_id)
+        .filter(Ticket.id == ticket_id, Ticket.organization_id == organization_id)
         .first()
     )
     if ticket is None:
@@ -41,10 +42,19 @@ def _get_ticket_or_404(db: Session, ticket_id: int) -> Ticket:
     return ticket
 
 
-def serialize_ticket_summary(ticket: Ticket, db: Session) -> TicketSummaryResponse:
-    """Serialize a Ticket ORM row with live SLA countdown and IST timestamps."""
-    settings_map = load_settings_map(db)
-    sla_state = apply_sla_escalation(db, ticket, settings_map)
+def serialize_ticket_summary(
+    ticket: Ticket,
+    db: Session | None = None,
+    *,
+    settings_map: dict[str, Settings] | None = None,
+) -> TicketSummaryResponse:
+    """Serialize a Ticket ORM row with pure read-only live SLA countdown & IST timestamps."""
+    resolved_map = (
+        settings_map
+        if settings_map is not None
+        else load_settings_map(db, organization_id=ticket.organization_id)
+    )
+    sla_state = compute_sla_state(ticket, resolved_map)
     base = TicketSummaryResponse.model_validate(ticket)
     return base.model_copy(
         update={
@@ -58,10 +68,19 @@ def serialize_ticket_summary(ticket: Ticket, db: Session) -> TicketSummaryRespon
     )
 
 
-def serialize_ticket_detail(ticket: Ticket, db: Session) -> TicketDetailResponse:
-    """Serialize full Ticket details with live SLA state, emails, and activities."""
-    settings_map = load_settings_map(db)
-    sla_state = apply_sla_escalation(db, ticket, settings_map)
+def serialize_ticket_detail(
+    ticket: Ticket,
+    db: Session | None = None,
+    *,
+    settings_map: dict[str, Settings] | None = None,
+) -> TicketDetailResponse:
+    """Serialize full Ticket details with read-only live SLA state, emails, and activities."""
+    resolved_map = (
+        settings_map
+        if settings_map is not None
+        else load_settings_map(db, organization_id=ticket.organization_id)
+    )
+    sla_state = compute_sla_state(ticket, resolved_map)
     base = TicketDetailResponse.model_validate(ticket)
     return base.model_copy(
         update={
@@ -92,9 +111,8 @@ def _apply_status_transition(
         activity_type = "ticket_resolved"
         desc = f"Resolved {ticket.ticket_number} (moved from {previous_status} to resolved)."
     elif previous_status == "resolved":
-        # Reopening clears resolved_at and grants at least a fresh policy SLA if original lapsed
         ticket.resolved_at = None
-        settings_map = load_settings_map(db)
+        settings_map = load_settings_map(db, organization_id=ticket.organization_id)
         fresh_deadline = calculate_sla_deadline(
             now, ticket.category, ticket.urgency, settings_map
         )
@@ -114,6 +132,7 @@ def _apply_status_transition(
     if previous_status != new_status:
         db.add(
             Activity(
+                organization_id=ticket.organization_id,
                 ticket_id=ticket.id,
                 activity_type=activity_type,
                 description=desc,
@@ -127,10 +146,12 @@ def list_tickets(
     category: str | None = Query(default=None),
     urgency: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ) -> list[TicketSummaryResponse]:
-    """List support tickets ordered newest-first with live SLA calculations."""
-    query = db.query(Ticket)
+    """List support tickets for the active organization ordered newest-first."""
+    _, _, active_org = ctx
+    query = db.query(Ticket).filter(Ticket.organization_id == active_org.id)
     if ticket_status:
         query = query.filter(Ticket.status == ticket_status)
     if category:
@@ -150,13 +171,19 @@ def list_tickets(
             )
         )
     rows = query.order_by(Ticket.created_at.desc(), Ticket.id.desc()).all()
-    return [serialize_ticket_summary(row, db) for row in rows]
+    settings_map = load_settings_map(db, organization_id=active_org.id)
+    return [serialize_ticket_summary(row, settings_map=settings_map) for row in rows]
 
 
 @router.get("/{ticket_id}", response_model=TicketDetailResponse)
-def get_ticket(ticket_id: int, db: Session = Depends(get_db)) -> TicketDetailResponse:
+def get_ticket(
+    ticket_id: int,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> TicketDetailResponse:
     """Return full ticket details with chronological emails, activities, and SLA."""
-    ticket = _get_ticket_or_404(db, ticket_id)
+    _, _, active_org = ctx
+    ticket = _get_ticket_or_404(db, ticket_id, active_org.id)
     return serialize_ticket_detail(ticket, db)
 
 
@@ -164,24 +191,27 @@ def get_ticket(ticket_id: int, db: Session = Depends(get_db)) -> TicketDetailRes
 def update_ticket_status(
     ticket_id: int,
     payload: TicketStatusUpdateRequest,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ) -> TicketDetailResponse:
     """Transition a ticket between New, Draft Ready, Ticket Created, and Resolved."""
-    ticket = _get_ticket_or_404(db, ticket_id)
+    _, _, active_org = ctx
+    ticket = _get_ticket_or_404(db, ticket_id, active_org.id)
     _apply_status_transition(db, ticket, payload.status)
     db.commit()
-    db.refresh(ticket)
-    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id), db)
+    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id, active_org.id), db)
 
 
 @router.patch("/{ticket_id}", response_model=TicketDetailResponse)
 def update_ticket(
     ticket_id: int,
     payload: TicketUpdateRequest,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ) -> TicketDetailResponse:
     """Edit ticket metadata, reply draft, internal notes, or workflow status."""
-    ticket = _get_ticket_or_404(db, ticket_id)
+    _, _, active_org = ctx
+    ticket = _get_ticket_or_404(db, ticket_id, active_org.id)
     updates = payload.model_dump(exclude_unset=True)
     changed_fields: list[str] = []
 
@@ -198,7 +228,7 @@ def update_ticket(
                 recalc_sla = True
 
     if recalc_sla and ticket.status != "resolved":
-        settings_map = load_settings_map(db)
+        settings_map = load_settings_map(db, organization_id=active_org.id)
         ticket.sla_deadline = calculate_sla_deadline(
             ticket.created_at,
             ticket.category,
@@ -213,6 +243,7 @@ def update_ticket(
         ticket.updated_at = utc_now()
         db.add(
             Activity(
+                organization_id=ticket.organization_id,
                 ticket_id=ticket.id,
                 activity_type="ticket_updated",
                 description=(
@@ -222,32 +253,36 @@ def update_ticket(
         )
 
     db.commit()
-    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id), db)
+    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id, active_org.id), db)
 
 
 @router.post("/{ticket_id}/resolve", response_model=TicketDetailResponse)
 def resolve_ticket(
     ticket_id: int,
     payload: TicketResolveRequest | None = Body(default=None),
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ) -> TicketDetailResponse:
     """Resolve a ticket and stop its active SLA countdown."""
-    ticket = _get_ticket_or_404(db, ticket_id)
+    _, _, active_org = ctx
+    ticket = _get_ticket_or_404(db, ticket_id, active_org.id)
     if payload and payload.internal_notes is not None:
         ticket.internal_notes = payload.internal_notes
     _apply_status_transition(db, ticket, "resolved")
     db.commit()
-    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id), db)
+    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id, active_org.id), db)
 
 
 @router.post("/{ticket_id}/reopen", response_model=TicketDetailResponse)
 def reopen_ticket(
     ticket_id: int,
     payload: TicketReopenRequest | None = Body(default=None),
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ) -> TicketDetailResponse:
     """Reopen a resolved ticket to an active workflow state and restore SLA tracking."""
-    ticket = _get_ticket_or_404(db, ticket_id)
+    _, _, active_org = ctx
+    ticket = _get_ticket_or_404(db, ticket_id, active_org.id)
     if ticket.status != "resolved":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -256,16 +291,18 @@ def reopen_ticket(
     target = payload.status if payload else "ticket_created"
     _apply_status_transition(db, ticket, target)
     db.commit()
-    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id), db)
+    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id, active_org.id), db)
 
 
 @router.post("/{ticket_id}/generate-reply", response_model=TicketDetailResponse)
 def generate_ticket_reply(
     ticket_id: int,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ) -> TicketDetailResponse:
     """Generate and persist a grounded editable reply draft for a ticket."""
-    ticket = _get_ticket_or_404(db, ticket_id)
+    _, _, active_org = ctx
+    ticket = _get_ticket_or_404(db, ticket_id, active_org.id)
     draft = generate_reply_draft(ticket)
     ticket.reply_draft = draft
     ticket.updated_at = utc_now()
@@ -273,10 +310,11 @@ def generate_ticket_reply(
         ticket.status = "draft_ready"
     db.add(
         Activity(
+            organization_id=ticket.organization_id,
             ticket_id=ticket.id,
             activity_type="reply_generated",
             description=f"Generated context-aware reply draft for {ticket.ticket_number}.",
         )
     )
     db.commit()
-    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id), db)
+    return serialize_ticket_detail(_get_ticket_or_404(db, ticket_id, active_org.id), db)

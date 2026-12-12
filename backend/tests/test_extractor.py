@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.database import create_db_engine, get_db, init_db
 from app.main import app
+from tests.auth_helper import authenticate_client
 from app.services.extractor import extract_email_info
 
 
@@ -75,6 +76,7 @@ def test_ingest_persists_extracted_data_in_db(tmp_path: Path) -> None:
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as client:
+        authenticate_client(client)
         res = client.post(
             "/api/emails/ingest",
             json={

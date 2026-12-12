@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db, init_db
 from app.routes.analytics import router as analytics_router
+from app.routes.auth import router as auth_router
 from app.routes.emails import router as emails_router
+from app.routes.organizations import router as organizations_router
 from app.routes.settings import router as settings_router
 from app.routes.tickets import router as tickets_router
 
@@ -27,7 +29,7 @@ def get_cors_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize SQLite tables and default policy rows on startup."""
+    """Initialize SQLite tables and default policy/user rows on startup."""
     init_db()
     yield
 
@@ -35,7 +37,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="MailPilot API",
     description="Smart Email Triage & Action Board backend API",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -47,6 +49,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
+app.include_router(organizations_router)
 app.include_router(emails_router)
 app.include_router(tickets_router)
 app.include_router(settings_router)
@@ -60,7 +64,7 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, str]:
     return {
         "status": "ok",
         "service": "MailPilot API",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "database": "ok",
         "timezone": "Asia/Kolkata",
         "timestamp": datetime.now(IST).isoformat(),

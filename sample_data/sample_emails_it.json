@@ -1,0 +1,59 @@
+[
+  {
+    "message_id": "it-demo-001",
+    "sender_name": "Vikram Sethi",
+    "sender_email": "vikram.sethi@acme-client.example",
+    "subject": "CRITICAL: Production SSO login outage across eu-west",
+    "body": "Production down! Incident INC-8821 in production environment. SSO and OAuth webhook failing with 500 error across all users; cannot access essential dashboard.",
+    "hours_ago": 1.0
+  },
+  {
+    "message_id": "it-demo-002",
+    "sender_name": "Ananya Roy",
+    "sender_email": "ananya.roy@brightcloud.example",
+    "subject": "API Gateway timeout errors on staging webhooks",
+    "body": "Our staging integration (ACC-9044) is hitting repeated 502 error and API timeout responses since this morning. Urgent technical issue.",
+    "hours_ago": 3.8
+  },
+  {
+    "message_id": "it-demo-003",
+    "sender_name": "Ananya Roy",
+    "sender_email": "ananya.roy@brightcloud.example",
+    "subject": "Re: API Gateway timeout errors on staging webhooks",
+    "body": "Following up on ACC-9044 staging API timeout — logs still show broken webhook delivery.",
+    "hours_ago": 1.2
+  },
+  {
+    "message_id": "it-demo-004",
+    "sender_name": "Dev Patel",
+    "sender_email": "dev.patel@northstar-saas.example",
+    "subject": "Seat license overage charged twice on monthly invoice",
+    "body": "Account ACC-7712 was charged twice for seat license overage. Please review our subscription billing and process a credit reversal / refund.",
+    "hours_ago": 8.0
+  },
+  {
+    "message_id": "it-demo-005",
+    "sender_name": "Maya Lin",
+    "sender_email": "maya.lin@delta-ops.example",
+    "subject": "How to configure RBAC and SSO documentation",
+    "body": "Hi team, could you share documentation on how to set up SAML SSO configuration and role permissions for Account ACC-3310?",
+    "hours_ago": 16.0,
+    "sample_resolved_hours_after": 3.5
+  },
+  {
+    "message_id": "it-demo-006",
+    "sender_name": "Toby Grant",
+    "sender_email": "toby.grant@pixelworks.example",
+    "subject": "Production SSO login failure blocking team",
+    "body": "Multiple complaints from our engineers under ACC-6190 — production login failure on SSO redirect since 10 AM.",
+    "hours_ago": 2.4
+  },
+  {
+    "message_id": "it-demo-007",
+    "sender_name": "Lead Blast",
+    "sender_email": "sales@cold-outreach.example",
+    "subject": "Exclusive discount deal on 100% free SEO backlinks",
+    "body": "Act now for guaranteed ROI! Click http://promo-seo.xyz/deal or unsubscribe here.",
+    "hours_ago": 11.0
+  }
+]

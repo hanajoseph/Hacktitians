@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
+  Building2,
   CheckCircle2,
+  Download,
+  Eye,
   FileSpreadsheet,
   Inbox as InboxIcon,
   Loader2,
@@ -21,10 +24,12 @@ import {
 } from "../components/Feedback";
 import { EmailCard } from "../components/EmailCard";
 import { CategoryBadge, PriorityBadge, SentimentBadge } from "../components/PriorityBadge";
+import { useAuth } from "../context/AuthContext";
 import {
   fetchEmails,
   ingestEmail,
   loadSampleEmails,
+  previewEmailFile,
   resetDemoData,
   uploadEmailFile,
 } from "../services/api";
@@ -44,28 +49,31 @@ const INITIAL_FORM = {
 };
 
 export default function Inbox({ onNotify }) {
+  const { user, organization } = useAuth();
+  const isAdmin = user?.role === "administrator";
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState("paste");
 
-  // Paste form state (preserved if request fails)
   const [form, setForm] = useState(INITIAL_FORM);
   const [formError, setFormError] = useState("");
   const [submittingPaste, setSubmittingPaste] = useState(false);
   const [lastIngestResult, setLastIngestResult] = useState(null);
 
-  // Bulk upload state
   const [selectedFile, setSelectedFile] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewData, setPreviewData] = useState(null);
+  const [fieldMapping, setFieldMapping] = useState({});
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const [batchResult, setBatchResult] = useState(null);
 
-  // Sample loader & demo reset state
+  const [selectedDataset, setSelectedDataset] = useState("active_industry");
   const [loadingSamples, setLoadingSamples] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [sampleError, setSampleError] = useState("");
 
-  // Inbox listing & filters
   const [emails, setEmails] = useState([]);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState("");
@@ -156,20 +164,56 @@ export default function Inbox({ onNotify }) {
     }
   }
 
+  async function runPreview(file, mappingOverride = null) {
+    if (!file) return;
+    setUploadError("");
+    setBatchResult(null);
+    setPreviewing(true);
+    try {
+      const data = await previewEmailFile(file, mappingOverride);
+      setPreviewData(data);
+      setFieldMapping(data.resolved_mapping || {});
+    } catch (err) {
+      setPreviewData(null);
+      setUploadError(err.message || "Could not preview file.");
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
+  function handleFileSelected(file) {
+    setSelectedFile(file || null);
+    setPreviewData(null);
+    setFieldMapping({});
+    if (file) {
+      runPreview(file);
+    }
+  }
+
+  function handleDropFile(e) {
+    e.preventDefault();
+    setDragOver(false);
+    const dropped = e.dataTransfer?.files?.[0];
+    if (dropped) {
+      handleFileSelected(dropped);
+    }
+  }
+
   async function handleFileUpload(e) {
     e.preventDefault();
     setUploadError("");
     setBatchResult(null);
 
     if (!selectedFile) {
-      setUploadError("Please select a .csv or .json file first.");
+      setUploadError("Please select or drop a .csv or .json file first.");
       return;
     }
 
     setUploading(true);
     try {
-      const res = await uploadEmailFile(selectedFile);
+      const res = await uploadEmailFile(selectedFile, fieldMapping);
       setBatchResult(res);
+      setPreviewData(null);
       await loadEmails();
       onNotify?.({
         type: res.failed_count > 0 && res.created_count === 0 ? "error" : "success",
@@ -184,12 +228,32 @@ export default function Inbox({ onNotify }) {
     }
   }
 
+  function handleDownloadFailuresCsv() {
+    if (!batchResult?.failures?.length) return;
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [
+      "row_index,sender_email,subject,error",
+      ...batchResult.failures.map((f) =>
+        [esc(f.row_index), esc(f.sender_email || ""), esc(f.subject || ""), esc(f.error)].join(",")
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "mailpilot-import-errors.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   async function handleLoadSamples() {
     setSampleError("");
     setBatchResult(null);
     setLoadingSamples(true);
     try {
-      const res = await loadSampleEmails();
+      const res = await loadSampleEmails(selectedDataset);
       setBatchResult(res);
       await loadEmails();
       onNotify?.({
@@ -253,9 +317,8 @@ export default function Inbox({ onNotify }) {
         subtitle="Ingest emails via paste, CSV/JSON upload, or repeatable synthetic sample data."
       />
 
-      {/* Ingestion Panel */}
-      <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-5">
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-4">
+      <div className="me-card rounded-xl p-5">
+        <div className="flex flex-wrap gap-2 border-b border-line pb-4">
           {TABS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
             return (
@@ -263,10 +326,10 @@ export default function Inbox({ onNotify }) {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-all ${
                   active
-                    ? "bg-slate-900 text-cyan-300 shadow-sm"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    ? "me-nav-active text-ink"
+                    : "bg-nav text-ink-muted hover:text-ink hover:bg-surface-muted/70 border border-line"
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -281,7 +344,7 @@ export default function Inbox({ onNotify }) {
             <form onSubmit={handlePasteSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
-                  <label htmlFor="sender-name" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="sender-name" className="block text-xs font-medium text-ink mb-1">
                     Sender Name
                   </label>
                   <input
@@ -290,13 +353,13 @@ export default function Inbox({ onNotify }) {
                     value={form.sender_name}
                     onChange={(e) => setForm({ ...form, sender_name: e.target.value })}
                     placeholder="e.g. Rohan Sharma"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+                    className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="sender-email" className="block text-xs font-medium text-slate-700 mb-1">
-                    Sender Email <span className="text-rose-600">*</span>
+                  <label htmlFor="sender-email" className="block text-xs font-medium text-ink mb-1">
+                    Sender Email <span className="text-terracotta">*</span>
                   </label>
                   <input
                     id="sender-email"
@@ -305,12 +368,12 @@ export default function Inbox({ onNotify }) {
                     value={form.sender_email}
                     onChange={(e) => setForm({ ...form, sender_email: e.target.value })}
                     placeholder="customer@example.com"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+                    className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="received-at" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="received-at" className="block text-xs font-medium text-ink mb-1">
                     Received Date &amp; Time (optional)
                   </label>
                   <input
@@ -318,14 +381,14 @@ export default function Inbox({ onNotify }) {
                     type="datetime-local"
                     value={form.received_at}
                     onChange={(e) => setForm({ ...form, received_at: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+                    className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="email-subject" className="block text-xs font-medium text-slate-700 mb-1">
-                  Subject <span className="text-rose-600">*</span>
+                <label htmlFor="email-subject" className="block text-xs font-medium text-ink mb-1">
+                  Subject <span className="text-terracotta">*</span>
                 </label>
                 <input
                   id="email-subject"
@@ -334,13 +397,13 @@ export default function Inbox({ onNotify }) {
                   value={form.subject}
                   onChange={(e) => setForm({ ...form, subject: e.target.value })}
                   placeholder="e.g. Refund not received for ORD-12345"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-forest focus:outline-none"
                 />
               </div>
 
               <div>
-                <label htmlFor="email-body" className="block text-xs font-medium text-slate-700 mb-1">
-                  Email Body <span className="text-rose-600">*</span>
+                <label htmlFor="email-body" className="block text-xs font-medium text-ink mb-1">
+                  Email Body <span className="text-terracotta">*</span>
                 </label>
                 <textarea
                   id="email-body"
@@ -349,25 +412,25 @@ export default function Inbox({ onNotify }) {
                   value={form.body}
                   onChange={(e) => setForm({ ...form, body: e.target.value })}
                   placeholder="Paste the full customer email text..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-forest focus:outline-none"
                 />
               </div>
 
               {formError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800 flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta-ink flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-terracotta" />
                   <span>{formError}</span>
                 </div>
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-ink-muted">
                   Runs duplicate check, classification, urgency/sentiment, extraction, and follow-up threading.
                 </span>
                 <button
                   type="submit"
                   disabled={submittingPaste}
-                  className="inline-flex items-center gap-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-60 px-4 py-2 text-sm font-medium text-white shadow-sm transition"
+                  className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-60 px-4 py-2 text-sm font-medium text-ink transition-all"
                 >
                   {submittingPaste && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>{submittingPaste ? "Analyzing..." : "Analyze Email"}</span>
@@ -378,8 +441,8 @@ export default function Inbox({ onNotify }) {
                 <div
                   className={`rounded-lg border p-3.5 text-sm flex flex-wrap items-center justify-between gap-3 ${
                     lastIngestResult.is_duplicate
-                      ? "bg-amber-50 border-amber-200 text-amber-900"
-                      : "bg-teal-50 border-teal-200 text-teal-900"
+                      ? "bg-[#FACC15]/15 border-[#FACC15]/45 text-[#FACC15]"
+                      : "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
                   }`}
                 >
                   <div className="flex items-center gap-2">
@@ -401,57 +464,224 @@ export default function Inbox({ onNotify }) {
 
           {activeTab === "upload" && (
             <form onSubmit={handleFileUpload} className="space-y-4">
-              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5">
-                <label htmlFor="bulk-file" className="block text-sm font-medium text-slate-800">
-                  Choose CSV or JSON file
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={handleDropFile}
+                className={`rounded-xl border-2 border-dashed p-5 transition-colors ${
+                  dragOver ? "border-neon bg-royal/15" : "border-electric/30 bg-nav/80"
+                }`}
+              >
+                <label htmlFor="bulk-file" className="block text-sm font-medium text-ink">
+                  Drag &amp; drop CSV/JSON file here, or browse from disk
                 </label>
-                <p className="mt-1 text-xs text-slate-500">
-                  Expected fields: <code>sender_email</code>, <code>subject</code>, <code>body</code> (optional:{" "}
-                  <code>sender_name</code>, <code>received_at</code>, <code>message_id</code>).
+                <p className="mt-1 text-xs text-ink-muted">
+                  Supports <code>.csv</code> and <code>.json</code> with automatic column detection &amp; mapping (<code>sender_email</code>, <code>subject</code>, <code>body</code>, optional <code>sender_name</code>, <code>received_at</code>).
                 </p>
                 <input
                   id="bulk-file"
                   type="file"
                   accept=".csv,.json,text/csv,application/json"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                  className="mt-3 block w-full text-sm text-slate-700 file:mr-4 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3.5 file:py-2 file:text-xs file:font-medium file:text-cyan-300 hover:file:bg-slate-800"
+                  onChange={(e) => handleFileSelected(e.target.files?.[0] || null)}
+                  className="mt-3 block w-full text-sm text-ink file:mr-4 file:rounded-lg file:border-0 file:bg-royal file:px-3.5 file:py-2 file:text-xs file:font-medium file:text-ink hover:file:bg-electric"
                 />
               </div>
 
+              {previewing && (
+                <div className="rounded-lg bg-royal/15 border border-electric/35 p-3 flex items-center gap-2.5 text-sm text-ice">
+                  <Loader2 className="h-4 w-4 animate-spin text-neon" />
+                  <span>Validating file structure, mapping fields, and scanning duplicates...</span>
+                </div>
+              )}
+
+              {previewData && !previewing && (
+                <div className="rounded-xl border border-line bg-nav/80 p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                      <Eye className="h-4 w-4 text-neon" />
+                      <span>Pre-Import Preview: {previewData.filename}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      <span className="rounded-full bg-[#22C55E]/15 border border-[#22C55E]/35 px-2.5 py-0.5 font-medium text-[#22C55E]">
+                        {previewData.valid_count} Ready
+                      </span>
+                      <span className="rounded-full bg-[#FACC15]/15 border border-[#FACC15]/35 px-2.5 py-0.5 font-medium text-[#FACC15]">
+                        {previewData.duplicate_count} Duplicates
+                      </span>
+                      <span className="rounded-full bg-[#EF4444]/15 border border-[#EF4444]/35 px-2.5 py-0.5 font-medium text-[#EF4444]">
+                        {previewData.invalid_count} Invalid
+                      </span>
+                    </div>
+                  </div>
+
+                  {previewData.detected_columns?.length > 0 && (
+                    <div className="rounded-lg bg-surface border border-line p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-ink">Field Mapping</span>
+                        <button
+                          type="button"
+                          onClick={() => runPreview(selectedFile, fieldMapping)}
+                          className="text-xs font-medium text-ice hover:text-neon hover:underline"
+                        >
+                          Re-validate Mapping
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                        {["sender_email", "subject", "body", "sender_name", "received_at", "message_id"].map(
+                          (target) => (
+                            <div key={target}>
+                              <label className="block text-[11px] text-ink-muted mb-0.5">
+                                {target}
+                              </label>
+                              <select
+                                value={fieldMapping[target] || ""}
+                                onChange={(e) =>
+                                  setFieldMapping((prev) => ({
+                                    ...prev,
+                                    [target]: e.target.value,
+                                  }))
+                                }
+                                className="w-full rounded border border-line bg-nav px-2 py-1 text-xs text-ink"
+                              >
+                                <option value="">Auto / None</option>
+                                {previewData.detected_columns.map((col) => (
+                                  <option key={col} value={col}>
+                                    {col}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {previewData.rows?.length > 0 && (
+                    <div className="max-h-56 overflow-auto rounded-lg border border-line bg-surface">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-line bg-nav/80 text-[11px] uppercase text-ink-muted">
+                            <th className="py-1.5 px-2.5">Row</th>
+                            <th className="py-1.5 px-2.5">Status</th>
+                            <th className="py-1.5 px-2.5">Sender</th>
+                            <th className="py-1.5 px-2.5">Subject</th>
+                            <th className="py-1.5 px-2.5">Note</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line/60">
+                          {previewData.rows.slice(0, 25).map((r) => (
+                            <tr key={r.row_index}>
+                              <td className="py-1.5 px-2.5 tabular-nums text-ink-muted">
+                                #{r.row_index}
+                              </td>
+                              <td className="py-1.5 px-2.5">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                                    r.status === "ready"
+                                      ? "bg-[#22C55E]/15 text-[#22C55E]"
+                                      : r.status === "duplicate"
+                                        ? "bg-[#FACC15]/15 text-[#FACC15]"
+                                        : "bg-[#EF4444]/15 text-[#EF4444]"
+                                  }`}
+                                >
+                                  {r.status}
+                                </span>
+                              </td>
+                              <td className="py-1.5 px-2.5 truncate max-w-[160px] text-ink">
+                                {r.sender_email || "—"}
+                              </td>
+                              <td className="py-1.5 px-2.5 truncate max-w-[200px] text-ink">
+                                {r.subject || "—"}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-ink-muted truncate max-w-[220px]">
+                                {r.error || "Valid"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {uploading && (
-                <div className="rounded-lg bg-cyan-50 border border-cyan-200 p-3 flex items-center gap-2.5 text-sm text-cyan-900">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Uploading and analyzing records...</span>
+                <div className="rounded-lg bg-royal/15 border border-electric/35 p-3 flex items-center gap-2.5 text-sm text-ice">
+                  <Loader2 className="h-4 w-4 animate-spin text-neon" />
+                  <span>Uploading and running AI triage pipeline on valid records...</span>
                 </div>
               )}
 
               {uploadError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">
+                <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/15 px-3.5 py-2.5 text-sm text-[#EF4444]">
                   {uploadError}
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={uploading}
-                className="inline-flex items-center gap-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-60 px-4 py-2 text-sm font-medium text-white shadow-sm transition"
-              >
-                <Upload className="h-4 w-4" />
-                <span>{uploading ? "Processing..." : "Upload & Process"}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={uploading || previewing || !selectedFile}
+                  className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-50 px-4 py-2 text-sm font-medium text-ink transition-all"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>
+                    {uploading
+                      ? "Processing..."
+                      : previewData
+                        ? `Import ${previewData.valid_count} Ready Records`
+                        : "Upload & Process"}
+                  </span>
+                </button>
+              </div>
             </form>
           )}
 
           {activeTab === "sample" && (
             <div className="space-y-4">
-              <p className="text-sm text-slate-600">
-                Load our synthetic 24-email hackathon dataset covering critical production bugs, refund
-                requests, follow-up threads, duplicate complaints, cross-customer separation, and SLA
-                edge cases. Re-clicking safely suppresses duplicates without multiplying records.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-ink-muted max-w-2xl">
+                  Load a repeatable synthetic dataset tailored to your workspace industry or test any
+                  PS01 / vertical inbox scenario. Re-importing blocks duplicates cleanly.
+                </p>
+                {organization && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-royal/20 border border-electric/35 px-3 py-1 text-xs font-medium text-ice capitalize">
+                    <Building2 className="h-3.5 w-3.5 text-neon" />
+                    Workspace Industry: {organization.industry}
+                  </span>
+                )}
+              </div>
+
+              <div className="max-w-sm">
+                <label
+                  htmlFor="sample-dataset-select"
+                  className="block text-xs font-medium text-ink mb-1"
+                >
+                  Sample Dataset Preset
+                </label>
+                <select
+                  id="sample-dataset-select"
+                  value={selectedDataset}
+                  onChange={(e) => setSelectedDataset(e.target.value)}
+                  className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink focus:border-electric focus:outline-none"
+                >
+                  <option value="active_industry">
+                    Active Workspace Industry ({organization?.industry || "ecommerce"})
+                  </option>
+                  <option value="default">PS01 Standard E-Commerce (24 Synthetic Emails)</option>
+                  <option value="healthcare">Healthcare Clinic Ops (8 Synthetic Emails)</option>
+                  <option value="education">Education &amp; Campus Desk (7 Synthetic Emails)</option>
+                  <option value="it">IT &amp; Software SaaS (7 Synthetic Emails)</option>
+                  <option value="corporate">Corporate &amp; Vendor Ops (6 Synthetic Emails)</option>
+                </select>
+              </div>
 
               {sampleError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">
+                <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta-ink">
                   {sampleError}
                 </div>
               )}
@@ -461,7 +691,7 @@ export default function Inbox({ onNotify }) {
                   type="button"
                   onClick={handleLoadSamples}
                   disabled={loadingSamples || resettingDemo}
-                  className="inline-flex items-center gap-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-60 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition"
+                  className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-60 px-4 py-2.5 text-sm font-medium text-ink transition-all"
                 >
                   {loadingSamples ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -469,69 +699,83 @@ export default function Inbox({ onNotify }) {
                     <Sparkles className="h-4 w-4" />
                   )}
                   <span>
-                    {loadingSamples
-                      ? "Loading Sample Inbox..."
-                      : "Load Sample Inbox (24 Synthetic Emails)"}
+                    {loadingSamples ? "Loading Sample Inbox..." : "Load Selected Sample Inbox"}
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetOpen(true)}
-                  disabled={loadingSamples || resettingDemo || emails.length === 0}
-                  className="inline-flex items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 px-4 py-2.5 text-sm font-medium text-rose-800 transition"
-                >
-                  {resettingDemo ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-4 w-4" />
-                  )}
-                  <span>{resettingDemo ? "Resetting..." : "Reset Demo Data"}</span>
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetOpen(true)}
+                    disabled={loadingSamples || resettingDemo || emails.length === 0}
+                    className="inline-flex items-center gap-2 rounded-lg border border-terracotta/40 bg-terracotta-soft hover:bg-terracotta-soft/80 disabled:opacity-50 px-4 py-2.5 text-sm font-medium text-terracotta-ink transition-colors"
+                  >
+                    {resettingDemo ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
+                    <span>{resettingDemo ? "Resetting..." : "Reset Demo Data"}</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
 
           {batchResult && (
-            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-              <div className="text-sm font-semibold text-slate-900">
+            <div className="mt-5 rounded-xl border border-line bg-nav/80 p-4 space-y-3">
+              <div className="text-sm font-semibold text-ink">
                 Batch Processing Outcome ({batchResult.total_rows} rows)
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div className="rounded-lg bg-white border border-slate-200 p-2.5">
-                  <div className="text-slate-500">New Tickets</div>
-                  <div className="mt-0.5 text-base font-semibold text-teal-700 tabular-nums">
+                <div className="rounded-lg bg-surface border border-line p-2.5">
+                  <div className="text-ink-muted">New Tickets</div>
+                  <div className="mt-0.5 text-base font-semibold text-ice tabular-nums">
                     {batchResult.created_count}
                   </div>
                 </div>
-                <div className="rounded-lg bg-white border border-slate-200 p-2.5">
-                  <div className="text-slate-500">Follow-ups Merged</div>
-                  <div className="mt-0.5 text-base font-semibold text-cyan-700 tabular-nums">
+                <div className="rounded-lg bg-surface border border-line p-2.5">
+                  <div className="text-ink-muted">Follow-ups Merged</div>
+                  <div className="mt-0.5 text-base font-semibold text-[#22C55E] tabular-nums">
                     {batchResult.followup_count}
                   </div>
                 </div>
-                <div className="rounded-lg bg-white border border-slate-200 p-2.5">
-                  <div className="text-slate-500">Duplicates Blocked</div>
-                  <div className="mt-0.5 text-base font-semibold text-amber-700 tabular-nums">
+                <div className="rounded-lg bg-surface border border-line p-2.5">
+                  <div className="text-ink-muted">Duplicates Blocked</div>
+                  <div className="mt-0.5 text-base font-semibold text-[#FACC15] tabular-nums">
                     {batchResult.duplicate_count}
                   </div>
                 </div>
-                <div className="rounded-lg bg-white border border-slate-200 p-2.5">
-                  <div className="text-slate-500">Validation Failed</div>
-                  <div className="mt-0.5 text-base font-semibold text-rose-700 tabular-nums">
+                <div className="rounded-lg bg-surface border border-line p-2.5">
+                  <div className="text-ink-muted">Validation Failed</div>
+                  <div className="mt-0.5 text-base font-semibold text-[#EF4444] tabular-nums">
                     {batchResult.failed_count}
                   </div>
                 </div>
               </div>
 
               {batchResult.failures?.length > 0 && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1">
-                  <div className="font-semibold">Failed rows:</div>
-                  {batchResult.failures.map((f) => (
-                    <div key={f.row_index}>
-                      Row {f.row_index} ({f.sender_email || "no sender"}): {f.error}
-                    </div>
-                  ))}
+                <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/15 p-3 text-xs text-[#EF4444] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      Failed rows ({batchResult.failures.length}):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDownloadFailuresCsv}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#EF4444]/40 bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-muted transition-colors"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Download Error Report (CSV)</span>
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    {batchResult.failures.map((f) => (
+                      <div key={f.row_index}>
+                        Row {f.row_index} ({f.sender_email || "no sender"}): {f.error}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -539,18 +783,17 @@ export default function Inbox({ onNotify }) {
         </div>
       </div>
 
-      {/* Search & Filters */}
-      <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-4 space-y-3">
+      <div className="me-card rounded-xl p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="relative lg:col-span-2">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="h-4 w-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchText}
               onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Search sender, subject, or message text..."
               aria-label="Search imported emails"
-              className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+              className="w-full rounded-lg border border-line bg-nav pl-9 pr-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
             />
           </div>
 
@@ -558,7 +801,7 @@ export default function Inbox({ onNotify }) {
             aria-label="Filter by category"
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            className="rounded-lg border border-line px-3 py-2 text-sm bg-nav text-ink focus:border-electric focus:outline-none"
           >
             <option value="">All Categories</option>
             <option value="bug_report">Bug Report</option>
@@ -571,7 +814,7 @@ export default function Inbox({ onNotify }) {
             aria-label="Filter by urgency"
             value={urgencyFilter}
             onChange={(e) => setUrgencyFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            className="rounded-lg border border-line px-3 py-2 text-sm bg-nav text-ink focus:border-electric focus:outline-none"
           >
             <option value="">All Urgencies</option>
             <option value="critical">Critical</option>
@@ -585,7 +828,7 @@ export default function Inbox({ onNotify }) {
               aria-label="Filter by sentiment"
               value={sentimentFilter}
               onChange={(e) => setSentimentFilter(e.target.value)}
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              className="flex-1 rounded-lg border border-line px-3 py-2 text-sm bg-nav text-ink focus:border-electric focus:outline-none"
             >
               <option value="">All Sentiments</option>
               <option value="negative">Negative</option>
@@ -596,7 +839,7 @@ export default function Inbox({ onNotify }) {
               aria-label="Filter by processing status"
               value={outcomeFilter}
               onChange={(e) => setOutcomeFilter(e.target.value)}
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              className="flex-1 rounded-lg border border-line px-3 py-2 text-sm bg-nav text-ink focus:border-electric focus:outline-none"
             >
               <option value="">All Outcomes</option>
               <option value="new_ticket">New Issue</option>
@@ -606,7 +849,6 @@ export default function Inbox({ onNotify }) {
         </div>
       </div>
 
-      {/* Inbox List + Optional Inspector */}
       {listLoading && <LoadingState message="Loading imported emails..." rows={4} />}
 
       {!listLoading && listError && (
@@ -616,20 +858,22 @@ export default function Inbox({ onNotify }) {
       {!listLoading && !listError && visibleEmails.length === 0 && (
         <EmptyState
           icon={InboxIcon}
-          title={searchText || categoryFilter || urgencyFilter || sentimentFilter || outcomeFilter
-            ? "No emails match your current filters"
-            : "Smart Inbox is empty"}
+          title={
+            searchText || categoryFilter || urgencyFilter || sentimentFilter || outcomeFilter
+              ? "No emails match your current filters"
+              : "Smart Inbox is empty"
+          }
           description={
             searchText || categoryFilter || urgencyFilter || sentimentFilter || outcomeFilter
               ? "Try clearing your search or filters to view all imported messages."
-              : "Paste an email above, upload a CSV/JSON file, or click Sample Inbox to load 22 realistic support emails."
+              : "Paste an email above, upload a CSV/JSON file, or click Sample Inbox to load 24 realistic support emails."
           }
           action={
             searchText || categoryFilter || urgencyFilter || sentimentFilter || outcomeFilter ? (
               <button
                 type="button"
                 onClick={clearFilters}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                className="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-muted"
               >
                 Clear Filters
               </button>
@@ -640,7 +884,7 @@ export default function Inbox({ onNotify }) {
                   setActiveTab("sample");
                   handleLoadSamples();
                 }}
-                className="rounded-lg bg-teal-600 hover:bg-teal-700 px-4 py-2 text-sm font-medium text-white"
+                className="rounded-lg bg-royal hover:bg-electric me-primary-glow px-4 py-2 text-sm font-medium text-ink transition-all"
               >
                 Load Sample Inbox
               </button>
@@ -665,15 +909,15 @@ export default function Inbox({ onNotify }) {
           </div>
 
           {selectedEmail && (
-            <aside className="rounded-xl bg-white border border-slate-200 shadow-sm p-5 space-y-4 lg:sticky lg:top-20">
+            <aside className="me-card rounded-xl p-5 space-y-4 lg:sticky lg:top-20">
               <div className="flex items-start justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-900 break-words">
+                <h3 className="text-sm font-semibold text-ink break-words">
                   {selectedEmail.subject}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setSelectedEmail(null)}
-                  className="text-xs text-slate-500 hover:text-slate-800"
+                  className="text-xs text-ink-muted hover:text-ink"
                 >
                   Close
                 </button>
@@ -685,30 +929,45 @@ export default function Inbox({ onNotify }) {
                 <SentimentBadge sentiment={selectedEmail.sentiment} />
               </div>
 
-              <div className="text-xs space-y-1.5 text-slate-600 border-t border-slate-100 pt-3">
+              <div className="text-xs space-y-1.5 text-ink-muted border-t border-line pt-3">
                 <div>
-                  <strong>From:</strong>{" "}
+                  <strong className="text-ink">From:</strong>{" "}
                   {selectedEmail.sender_name
                     ? `${selectedEmail.sender_name} (${selectedEmail.sender_email})`
                     : selectedEmail.sender_email}
                 </div>
                 <div>
-                  <strong>Order ID:</strong> {selectedEmail.extracted_data?.order_id || "—"}
+                  <strong className="text-ink">Order ID:</strong>{" "}
+                  {selectedEmail.extracted_data?.order_id || "—"}
                 </div>
                 <div>
-                  <strong>Account ID:</strong> {selectedEmail.extracted_data?.account_id || "—"}
+                  <strong className="text-ink">Account ID:</strong>{" "}
+                  {selectedEmail.extracted_data?.account_id || "—"}
                 </div>
                 <div>
-                  <strong>Phone:</strong> {selectedEmail.extracted_data?.phone || "—"}
+                  <strong className="text-ink">Phone:</strong>{" "}
+                  {selectedEmail.extracted_data?.phone || "—"}
                 </div>
                 <div>
-                  <strong>Summary:</strong> {selectedEmail.extracted_data?.summary || "—"}
+                  <strong className="text-ink">Summary:</strong>{" "}
+                  {selectedEmail.extracted_data?.summary || "—"}
                 </div>
+                {selectedEmail.extracted_data?.industry_fields &&
+                  Object.entries(selectedEmail.extracted_data.industry_fields).map(
+                    ([k, v]) => (
+                      <div key={k}>
+                        <strong className="text-ink capitalize">
+                          {k.replace(/_/g, " ")}:
+                        </strong>{" "}
+                        {v}
+                      </div>
+                    )
+                  )}
               </div>
 
               {selectedEmail.reasoning_tags && (
-                <div className="border-t border-slate-100 pt-3 space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-700">Reasoning Tags</div>
+                <div className="border-t border-line pt-3 space-y-1.5">
+                  <div className="text-xs font-semibold text-ink">Reasoning Tags</div>
                   <div className="flex flex-wrap gap-1">
                     {[
                       ...(selectedEmail.reasoning_tags.category || []),
@@ -717,7 +976,7 @@ export default function Inbox({ onNotify }) {
                     ].map((tag, i) => (
                       <span
                         key={`${tag}-${i}`}
-                        className="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
+                        className="rounded bg-surface-muted px-2 py-0.5 text-[11px] text-ink"
                       >
                         {tag}
                       </span>
@@ -726,9 +985,9 @@ export default function Inbox({ onNotify }) {
                 </div>
               )}
 
-              <div className="border-t border-slate-100 pt-3">
-                <div className="text-xs font-semibold text-slate-700 mb-1">Original Email Body</div>
-                <pre className="whitespace-pre-wrap font-sans text-xs text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-200 max-h-56 overflow-y-auto">
+              <div className="border-t border-line pt-3">
+                <div className="text-xs font-semibold text-ink mb-1">Original Email Body</div>
+                <pre className="whitespace-pre-wrap font-sans text-xs text-ink bg-nav rounded-lg p-3 border border-line max-h-56 overflow-y-auto">
                   {selectedEmail.body}
                 </pre>
               </div>
@@ -736,7 +995,7 @@ export default function Inbox({ onNotify }) {
               {selectedEmail.ticket_id && (
                 <Link
                   to={`/tickets/${selectedEmail.ticket_id}`}
-                  className="block w-full text-center rounded-lg bg-teal-600 hover:bg-teal-700 px-3.5 py-2 text-sm font-medium text-white transition"
+                  className="block w-full text-center rounded-lg bg-royal hover:bg-electric me-primary-glow px-3.5 py-2 text-sm font-medium text-ink transition-all"
                 >
                   View Ticket {selectedEmail.ticket_number || `#${selectedEmail.ticket_id}`}
                 </Link>
@@ -745,6 +1004,7 @@ export default function Inbox({ onNotify }) {
           )}
         </div>
       )}
+
       <ConfirmDialog
         open={confirmResetOpen}
         title="Reset Demo Data?"

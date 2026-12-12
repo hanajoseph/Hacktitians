@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import re
+from typing import Any
 
 URGENCY_ORDER = ("low", "medium", "high", "critical")
 VALID_SENTIMENTS = ("negative", "neutral", "positive")
@@ -71,6 +72,7 @@ def analyze_urgency_and_sentiment(
     *,
     category: str = "general_inquiry",
     followup_count: int = 0,
+    custom_config: dict[str, Any] | None = None,
 ) -> UrgencySentimentResult:
     """Determine urgency (critical/high/medium/low) and sentiment (negative/neutral/positive)."""
     text = f"{subject or ''}\n{body or ''}".strip()
@@ -135,7 +137,20 @@ def analyze_urgency_and_sentiment(
         urgency = "medium"
         urgency_tags.append(f"medium:standard_{category}")
 
-    # 3. Context & follow-up escalation
+    # 3. Custom workspace priority keywords
+    priority_rules = (custom_config or {}).get("priority_keywords") or {}
+    for kw in priority_rules.get("critical") or []:
+        clean_kw = str(kw).strip()
+        if clean_kw and re.search(rf"\b{re.escape(clean_kw)}\b", text, re.I):
+            urgency = "critical"
+            urgency_tags.append(f"custom_priority:critical:{clean_kw.lower()}")
+    for kw in priority_rules.get("high") or []:
+        clean_kw = str(kw).strip()
+        if clean_kw and re.search(rf"\b{re.escape(clean_kw)}\b", text, re.I):
+            urgency = max_urgency(urgency, "high")
+            urgency_tags.append(f"custom_priority:high:{clean_kw.lower()}")
+
+    # 4. Context & follow-up escalation
     if sentiment == "negative" and neg_score >= 3.0 and urgency == "medium":
         urgency = bump_urgency(urgency, 1)
         urgency_tags.append("escalated:strong_negative_sentiment")

@@ -1,4 +1,4 @@
-"""Real-time analytics API routes computed directly from SQLite records (TASK-16)."""
+"""Real-time analytics API routes scoped to the active organization."""
 
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Activity, Email, Ticket
+from app.models import Activity, Email, Organization, Ticket, User, UserSession
 from app.routes.tickets import serialize_ticket_summary
+from app.services.auth import get_current_context
 from app.services.sla import IST, as_utc, compute_sla_state, format_ist, load_settings_map
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
@@ -55,12 +56,26 @@ def _compute_sla_compliance(tickets: list[Ticket], sla_states: list) -> float | 
 
 
 @router.get("/overview")
-def analytics_overview(db: Session = Depends(get_db)) -> dict:
+def analytics_overview(
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> dict:
     """Return live dashboard KPIs, volume trends, recent activity, and priority queues."""
+    _, _, active_org = ctx
     now = datetime.now(timezone.utc)
-    settings_map = load_settings_map(db)
-    emails = db.query(Email).order_by(Email.received_at.asc()).all()
-    tickets = db.query(Ticket).order_by(Ticket.created_at.desc(), Ticket.id.desc()).all()
+    settings_map = load_settings_map(db, organization_id=active_org.id)
+    emails = (
+        db.query(Email)
+        .filter(Email.organization_id == active_org.id)
+        .order_by(Email.received_at.asc())
+        .all()
+    )
+    tickets = (
+        db.query(Ticket)
+        .filter(Ticket.organization_id == active_org.id)
+        .order_by(Ticket.created_at.desc(), Ticket.id.desc())
+        .all()
+    )
 
     sla_states = [compute_sla_state(t, settings_map, now=now) for t in tickets]
 
@@ -84,12 +99,16 @@ def analytics_overview(db: Session = Depends(get_db)) -> dict:
     )
 
     duplicates_prevented = (
-        db.query(Activity).filter(Activity.activity_type == "duplicate_prevented").count()
+        db.query(Activity)
+        .filter(
+            Activity.organization_id == active_org.id,
+            Activity.activity_type == "duplicate_prevented",
+        )
+        .count()
     )
     merged_followups = sum(int(t.followup_count or 0) for t in tickets)
     sla_compliance_percent = _compute_sla_compliance(tickets, sla_states)
 
-    # Group daily volume in Asia/Kolkata dates
     daily_buckets: dict[str, dict[str, int]] = defaultdict(
         lambda: {"email_count": 0, "ticket_count": 0}
     )
@@ -105,7 +124,11 @@ def analytics_overview(db: Session = Depends(get_db)) -> dict:
     ]
 
     recent_rows = (
-        db.query(Activity).order_by(Activity.created_at.desc(), Activity.id.desc()).limit(8).all()
+        db.query(Activity)
+        .filter(Activity.organization_id == active_org.id)
+        .order_by(Activity.created_at.desc(), Activity.id.desc())
+        .limit(8)
+        .all()
     )
     recent_activity = [
         {
@@ -126,7 +149,8 @@ def analytics_overview(db: Session = Depends(get_db)) -> dict:
         key=lambda t: (0 if t.urgency == "critical" else 1, as_utc(t.created_at))
     )
     critical_priority_tickets = [
-        serialize_ticket_summary(t, db).model_dump() for t in critical_candidates[:5]
+        serialize_ticket_summary(t, settings_map=settings_map).model_dump()
+        for t in critical_candidates[:5]
     ]
 
     deadline_candidates = [
@@ -134,7 +158,8 @@ def analytics_overview(db: Session = Depends(get_db)) -> dict:
     ]
     deadline_candidates.sort(key=lambda t: as_utc(t.sla_deadline))
     upcoming_sla_deadlines = [
-        serialize_ticket_summary(t, db).model_dump() for t in deadline_candidates[:5]
+        serialize_ticket_summary(t, settings_map=settings_map).model_dump()
+        for t in deadline_candidates[:5]
     ]
 
     return {
@@ -157,10 +182,14 @@ def analytics_overview(db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/categories")
-def analytics_categories(db: Session = Depends(get_db)) -> list[dict]:
+def analytics_categories(
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> list[dict]:
     """Return email and ticket counts per classification category."""
-    emails = db.query(Email).all()
-    tickets = db.query(Ticket).all()
+    _, _, active_org = ctx
+    emails = db.query(Email).filter(Email.organization_id == active_org.id).all()
+    tickets = db.query(Ticket).filter(Ticket.organization_id == active_org.id).all()
     return [
         {
             "category": cat,
@@ -173,10 +202,14 @@ def analytics_categories(db: Session = Depends(get_db)) -> list[dict]:
 
 
 @router.get("/urgency")
-def analytics_urgency(db: Session = Depends(get_db)) -> list[dict]:
+def analytics_urgency(
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> list[dict]:
     """Return ticket and email counts across urgency levels."""
-    emails = db.query(Email).all()
-    tickets = db.query(Ticket).all()
+    _, _, active_org = ctx
+    emails = db.query(Email).filter(Email.organization_id == active_org.id).all()
+    tickets = db.query(Ticket).filter(Ticket.organization_id == active_org.id).all()
     return [
         {
             "urgency": level,
@@ -189,11 +222,15 @@ def analytics_urgency(db: Session = Depends(get_db)) -> list[dict]:
 
 
 @router.get("/sla")
-def analytics_sla(db: Session = Depends(get_db)) -> dict:
+def analytics_sla(
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> dict:
     """Return live SLA status distribution and overall compliance rate."""
+    _, _, active_org = ctx
     now = datetime.now(timezone.utc)
-    settings_map = load_settings_map(db)
-    tickets = db.query(Ticket).all()
+    settings_map = load_settings_map(db, organization_id=active_org.id)
+    tickets = db.query(Ticket).filter(Ticket.organization_id == active_org.id).all()
     sla_states = [compute_sla_state(t, settings_map, now=now) for t in tickets]
 
     distribution = [

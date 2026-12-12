@@ -199,7 +199,7 @@ export default function TicketDetails({ onNotify }) {
           actions={
             <Link
               to="/board"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-muted"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Back to Action Board</span>
@@ -229,7 +229,7 @@ export default function TicketDetails({ onNotify }) {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/board"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-ink hover:bg-surface-muted"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Board</span>
@@ -240,7 +240,7 @@ export default function TicketDetails({ onNotify }) {
               value={ticket.status}
               disabled={Boolean(busyAction)}
               onChange={(e) => handleStatusChange(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800"
+              className="rounded-lg border border-line bg-nav px-3 py-2 text-sm font-medium text-ink focus:border-electric focus:outline-none"
             >
               <option value="new">New</option>
               <option value="draft_ready">Draft Ready</option>
@@ -253,7 +253,7 @@ export default function TicketDetails({ onNotify }) {
                 type="button"
                 disabled={Boolean(busyAction)}
                 onClick={() => setConfirmResolveOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-60 px-3.5 py-2 text-sm font-medium text-white shadow-sm transition"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-60 px-3.5 py-2 text-sm font-medium text-ink transition-all"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 <span>Resolve Ticket</span>
@@ -263,7 +263,7 @@ export default function TicketDetails({ onNotify }) {
                 type="button"
                 disabled={Boolean(busyAction)}
                 onClick={handleReopen}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-60 px-3.5 py-2 text-sm font-medium text-amber-900 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#FACC15]/45 bg-[#FACC15]/15 hover:bg-[#FACC15]/25 disabled:opacity-60 px-3.5 py-2 text-sm font-medium text-[#FACC15] transition-colors"
               >
                 <RotateCcw className="h-4 w-4" />
                 <span>Reopen Ticket</span>
@@ -273,14 +273,13 @@ export default function TicketDetails({ onNotify }) {
         }
       />
 
-      {/* Status + SLA Banner */}
-      <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div className="me-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={ticket.status} />
           <CategoryBadge category={ticket.category} />
           <PriorityBadge urgency={ticket.urgency} />
           <SentimentBadge sentiment={ticket.sentiment} />
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 tabular-nums">
+          <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-ink tabular-nums">
             {ticket.followup_count} follow-up{ticket.followup_count === 1 ? "" : "s"}
           </span>
         </div>
@@ -297,37 +296,34 @@ export default function TicketDetails({ onNotify }) {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* Left/Center: Conversation Thread + Editable Reply Draft */}
         <div className="lg:col-span-2 space-y-6">
-          <section className="rounded-xl bg-white border border-slate-200 shadow-sm p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">
-                Conversation History ({emails.length} message{emails.length === 1 ? "" : "s"})
-              </h2>
-            </div>
+          <section className="me-card rounded-xl p-5 space-y-4">
+            <h2 className="text-base font-semibold text-ink">
+              Conversation History ({emails.length} message{emails.length === 1 ? "" : "s"})
+            </h2>
 
             <div className="space-y-4">
               {emails.map((msg, index) => (
                 <article
                   key={msg.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5"
+                  className="rounded-xl border border-line bg-nav/90 p-4 space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 font-medium text-slate-800">
-                      <Mail className="h-3.5 w-3.5 text-teal-600" />
+                    <div className="flex items-center gap-2 font-medium text-ink">
+                      <Mail className="h-3.5 w-3.5 text-neon" />
                       <span>
                         #{index + 1} ·{" "}
                         {msg.sender_name ? `${msg.sender_name} <${msg.sender_email}>` : msg.sender_email}
                       </span>
                     </div>
-                    <span className="inline-flex items-center gap-1 text-slate-500 tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-ink-muted tabular-nums">
                       <Clock className="h-3.5 w-3.5" />
                       {formatIST(msg.received_at_ist || msg.received_at)} IST
                     </span>
                   </div>
 
-                  <div className="text-sm font-semibold text-slate-900">{msg.subject}</div>
-                  <pre className="whitespace-pre-wrap font-sans text-sm text-slate-700 bg-white rounded-lg border border-slate-200 p-3.5">
+                  <div className="text-sm font-semibold text-ink">{msg.subject}</div>
+                  <pre className="whitespace-pre-wrap font-sans text-sm text-ink bg-canvas rounded-lg border border-line p-3.5">
                     {msg.body}
                   </pre>
 
@@ -341,7 +337,7 @@ export default function TicketDetails({ onNotify }) {
                       ].map((tag, idx) => (
                         <span
                           key={`${tag}-${idx}`}
-                          className="rounded bg-white border border-slate-200 px-2 py-0.5 text-[11px] text-slate-600"
+                          className="rounded bg-surface border border-electric/20 px-2 py-0.5 text-[11px] text-ice"
                         >
                           {tag}
                         </span>
@@ -353,11 +349,11 @@ export default function TicketDetails({ onNotify }) {
             </div>
           </section>
 
-          <section className="rounded-xl bg-white border border-slate-200 shadow-sm p-5 space-y-3">
+          <section className="me-card rounded-xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">Reply Draft</h2>
-                <p className="text-xs text-slate-500">
+                <h2 className="text-base font-semibold text-ink">Reply Draft</h2>
+                <p className="text-xs text-ink-muted">
                   Grounded in ticket context without inventing order status or unauthorized refunds.
                 </p>
               </div>
@@ -365,12 +361,12 @@ export default function TicketDetails({ onNotify }) {
                 type="button"
                 disabled={Boolean(busyAction)}
                 onClick={handleGenerateReply}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300 bg-cyan-50 hover:bg-cyan-100 disabled:opacity-60 px-3 py-1.5 text-xs font-medium text-cyan-900 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-electric/40 bg-sage hover:bg-royal/30 disabled:opacity-60 px-3 py-1.5 text-xs font-medium text-ice transition-colors"
               >
                 {busyAction === "generate" ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Sparkles className="h-3.5 w-3.5 text-neon" />
                 )}
                 <span>{draftText ? "Regenerate Draft" : "Generate Draft"}</span>
               </button>
@@ -382,7 +378,7 @@ export default function TicketDetails({ onNotify }) {
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
               placeholder="Click Generate Draft or write your reply here..."
-              className="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-800 focus:border-cyan-500 focus:outline-none"
+              className="w-full rounded-lg border border-line bg-nav p-3 text-sm text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
             />
 
             <div className="flex justify-end">
@@ -390,7 +386,7 @@ export default function TicketDetails({ onNotify }) {
                 type="button"
                 disabled={Boolean(busyAction)}
                 onClick={handleSaveDraft}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 px-4 py-2 text-sm font-medium text-cyan-300 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-60 px-4 py-2 text-sm font-medium text-ink transition-all"
               >
                 <Save className="h-4 w-4" />
                 <span>{busyAction === "save_draft" ? "Saving..." : "Save Draft"}</span>
@@ -399,35 +395,34 @@ export default function TicketDetails({ onNotify }) {
           </section>
         </div>
 
-        {/* Right Column: Extracted Info, Notes, Activity Log */}
         <div className="space-y-6">
-          <section className="rounded-xl bg-white border border-slate-200 shadow-sm p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-900">Extracted Issue Details</h2>
+          <section className="me-card rounded-xl p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-ink">Extracted Issue Details</h2>
             <dl className="text-xs space-y-2.5">
               <div>
-                <dt className="text-slate-500">Issue Summary</dt>
-                <dd className="mt-0.5 text-slate-900 font-medium">{ticket.summary || "—"}</dd>
+                <dt className="text-ink-muted">Issue Summary</dt>
+                <dd className="mt-0.5 text-ink font-medium">{ticket.summary || "—"}</dd>
               </div>
               <div>
-                <dt className="text-slate-500">Requested Action</dt>
-                <dd className="mt-0.5 text-slate-900">{ticket.requested_action || "—"}</dd>
+                <dt className="text-ink-muted">Requested Action</dt>
+                <dd className="mt-0.5 text-ink">{ticket.requested_action || "—"}</dd>
               </div>
-              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-line">
                 <div>
-                  <dt className="text-slate-500">Order ID</dt>
-                  <dd className="mt-0.5 font-medium text-slate-900">
+                  <dt className="text-ink-muted">Order ID</dt>
+                  <dd className="mt-0.5 font-medium text-ink">
                     {ticket.order_id || "Not provided"}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Account ID</dt>
-                  <dd className="mt-0.5 font-medium text-slate-900">
+                  <dt className="text-ink-muted">Account ID</dt>
+                  <dd className="mt-0.5 font-medium text-ink">
                     {ticket.account_id || "Not provided"}
                   </dd>
                 </div>
                 <div className="col-span-2">
-                  <dt className="text-slate-500">Phone</dt>
-                  <dd className="mt-0.5 font-medium text-slate-900">
+                  <dt className="text-ink-muted">Phone</dt>
+                  <dd className="mt-0.5 font-medium text-ink">
                     {ticket.phone || "Not provided"}
                   </dd>
                 </div>
@@ -435,37 +430,37 @@ export default function TicketDetails({ onNotify }) {
             </dl>
           </section>
 
-          <section className="rounded-xl bg-white border border-slate-200 shadow-sm p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-900">Internal Notes</h2>
+          <section className="me-card rounded-xl p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-ink">Internal Notes</h2>
             <textarea
               rows={4}
               aria-label="Internal operator notes"
               value={notesText}
               onChange={(e) => setNotesText(e.target.value)}
               placeholder="Add internal triage or escalation notes..."
-              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-800 focus:border-cyan-500 focus:outline-none"
+              className="w-full rounded-lg border border-line bg-nav p-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-electric focus:outline-none"
             />
             <button
               type="button"
               disabled={Boolean(busyAction)}
               onClick={handleSaveNotes}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 transition"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-nav hover:bg-surface-muted px-3 py-2 text-xs font-medium text-ink transition-colors"
             >
               <Save className="h-3.5 w-3.5" />
               <span>{busyAction === "save_notes" ? "Saving..." : "Save Notes"}</span>
             </button>
           </section>
 
-          <section className="rounded-xl bg-white border border-slate-200 shadow-sm p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-900">Activity Timeline</h2>
+          <section className="me-card rounded-xl p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-ink">Activity Timeline</h2>
             {activities.length === 0 ? (
-              <p className="text-xs text-slate-500">No activity recorded yet.</p>
+              <p className="text-xs text-ink-muted">No activity recorded yet.</p>
             ) : (
               <ul className="space-y-2.5">
                 {activities.map((act) => (
-                  <li key={act.id} className="text-xs border-l-2 border-cyan-500 pl-3 py-0.5">
-                    <div className="font-medium text-slate-800">{act.description}</div>
-                    <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                  <li key={act.id} className="text-xs border-l-2 border-electric pl-3 py-0.5">
+                    <div className="font-medium text-ink">{act.description}</div>
+                    <div className="text-[11px] text-ink-muted tabular-nums mt-0.5">
                       {act.activity_type} · {formatIST(act.created_at)} IST
                     </div>
                   </li>

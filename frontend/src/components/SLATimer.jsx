@@ -3,27 +3,27 @@ import { AlertCircle, CheckCircle2, Clock, ShieldOff } from "lucide-react";
 const SLA_STYLES = {
   on_track: {
     label: "On Track",
-    classes: "bg-teal-50 text-teal-800 border-teal-200",
+    classes: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/35",
     Icon: Clock,
   },
   approaching: {
     label: "Approaching Deadline",
-    classes: "bg-amber-50 text-amber-800 border-amber-200",
+    classes: "bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/45",
     Icon: AlertCircle,
   },
   overdue: {
     label: "Overdue",
-    classes: "bg-rose-50 text-rose-800 border-rose-200",
+    classes: "bg-[#EF4444]/20 text-[#EF4444] border-[#EF4444]/50",
     Icon: AlertCircle,
   },
   resolved: {
     label: "Resolved",
-    classes: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    classes: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/40",
     Icon: CheckCircle2,
   },
   no_sla: {
     label: "No Active SLA",
-    classes: "bg-slate-100 text-slate-600 border-slate-200",
+    classes: "bg-nav text-ink-muted border-line",
     Icon: ShieldOff,
   },
 };
@@ -42,7 +42,7 @@ export function SLATimer({ slaStatus = "on_track", remainingText, deadlineText }
         {remainingText && <span className="font-semibold">· {remainingText}</span>}
       </span>
       {deadlineText && (
-        <span className="text-xs text-slate-500 tabular-nums">{deadlineText}</span>
+        <span className="text-xs text-ink-muted tabular-nums">{deadlineText}</span>
       )}
     </div>
   );

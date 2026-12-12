@@ -1,0 +1,59 @@
+[
+  {
+    "message_id": "edu-demo-001",
+    "sender_name": "Aarav Mehta",
+    "sender_email": "aarav.mehta@synthetic-campus.example",
+    "subject": "URGENT: Exam portal frozen during mid-semester test",
+    "body": "Production down! Student ID STU-2026-104. The exam portal crashed with 503 service unavailable and all users in CS-201 cannot access essential test questions.",
+    "hours_ago": 1.5
+  },
+  {
+    "message_id": "edu-demo-002",
+    "sender_name": "Divya Nair",
+    "sender_email": "divya.nair@synthetic-campus.example",
+    "subject": "Tuition fee charged twice for Semester 4",
+    "body": "Hi Admissions & Fee Desk, my bank statement shows I was charged twice for STU-2026-218 (Course: BTech Computer Science). Please refund the duplicate tuition fee.",
+    "hours_ago": 7.0
+  },
+  {
+    "message_id": "edu-demo-003",
+    "sender_name": "Divya Nair",
+    "sender_email": "divya.nair@synthetic-campus.example",
+    "subject": "Re: Tuition fee charged twice for Semester 4",
+    "body": "Following up on STU-2026-218 tuition refund — any update? Still waiting for the fee reversal.",
+    "hours_ago": 2.2
+  },
+  {
+    "message_id": "edu-demo-004",
+    "sender_name": "Kabir Joshi",
+    "sender_email": "kabir.joshi@synthetic-campus.example",
+    "subject": "How to request bonafide and transcript certificate",
+    "body": "Hello Admissions, Student ID STU-2026-309. Could you explain how to apply for an official transcript and bonafide certificate? Phone: +91 98220 11223.",
+    "hours_ago": 12.0,
+    "sample_resolved_hours_after": 2.5
+  },
+  {
+    "message_id": "edu-demo-005",
+    "sender_name": "Sneha Patil",
+    "sender_email": "sneha.patil@synthetic-campus.example",
+    "subject": "Tuition fee charged twice for Fall enrollment",
+    "body": "Student ID STU-2026-412. My card shows a double charge for hostel and tuition fees. Kindly review billing and process a refund.",
+    "hours_ago": 4.0
+  },
+  {
+    "message_id": "edu-demo-006",
+    "sender_name": "Rohan Das",
+    "sender_email": "rohan.das@synthetic-campus.example",
+    "subject": "LMS assignment upload broken on mobile",
+    "body": "The LMS assignment upload page won't load for Course: Data Structures (STU-2026-508). Please investigate this technical issue before Friday.",
+    "hours_ago": 5.5
+  },
+  {
+    "message_id": "edu-demo-007",
+    "sender_name": "Campus Cash",
+    "sender_email": "win@lottery-edu.example",
+    "subject": "Congratulations! Claim your prize and free gift card",
+    "body": "Verify your password immediately at http://tinyurl.com/edu-prize-win to earn $500 daily!",
+    "hours_ago": 9.0
+  }
+]

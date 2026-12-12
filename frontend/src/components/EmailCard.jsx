@@ -22,26 +22,28 @@ export function EmailCard({ email, selected, onSelect }) {
 
   return (
     <div
-      className={`rounded-xl bg-white border p-4 shadow-sm transition ${
-        selected ? "border-cyan-500 ring-1 ring-cyan-500/40" : "border-slate-200 hover:border-cyan-300"
+      className={`rounded-xl border p-4 transition-all ${
+        selected
+          ? "me-selected"
+          : "bg-surface border-electric/20 shadow-[0_6px_20px_rgba(3,9,22,0.5)] hover:border-electric/45"
       }`}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-            <Mail className="h-3.5 w-3.5 text-teal-600 shrink-0" />
-            <span className="font-medium text-slate-800 break-all">
+          <div className="flex items-center gap-2 text-xs text-ink-muted flex-wrap">
+            <Mail className="h-3.5 w-3.5 text-neon shrink-0" />
+            <span className="font-medium text-ink break-all">
               {email.sender_name ? `${email.sender_name} <${email.sender_email}>` : email.sender_email}
             </span>
             {typeof email.confidence === "number" && (
-              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
+              <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-ink-muted tabular-nums">
                 {Math.round(email.confidence)}% conf
               </span>
             )}
           </div>
-          <h3 className="text-sm font-semibold text-slate-900 break-words">{email.subject}</h3>
+          <h3 className="text-sm font-semibold text-ink break-words">{email.subject}</h3>
           {email.body && (
-            <p className="text-xs text-slate-600 line-clamp-2 break-words">{email.body}</p>
+            <p className="text-xs text-ink-muted line-clamp-2 break-words">{email.body}</p>
           )}
         </div>
 
@@ -52,14 +54,14 @@ export function EmailCard({ email, selected, onSelect }) {
         </div>
       </div>
 
-      <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <div className="mt-3 pt-3 border-t border-line/70 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
         <div className="flex items-center gap-3 flex-wrap tabular-nums">
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3.5 w-3.5" />
             <span>{formatIST(email.received_at_ist || email.received_at)} IST</span>
           </span>
           {isFollowup && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 border border-cyan-200 px-2 py-0.5 text-[11px] font-medium text-cyan-800">
+            <span className="inline-flex items-center gap-1 rounded-full bg-royal/20 border border-electric/35 px-2 py-0.5 text-[11px] font-medium text-ice">
               <GitMerge className="h-3 w-3" />
               <span>Follow-up merged</span>
             </span>
@@ -70,7 +72,7 @@ export function EmailCard({ email, selected, onSelect }) {
           {email.ticket_id && (
             <Link
               to={`/tickets/${email.ticket_id}`}
-              className="inline-flex items-center gap-1 font-medium text-teal-700 hover:text-teal-800"
+              className="inline-flex items-center gap-1 font-medium text-ice hover:text-neon"
             >
               <Ticket className="h-3.5 w-3.5" />
               <span>{email.ticket_number || `Ticket #${email.ticket_id}`}</span>
@@ -80,7 +82,7 @@ export function EmailCard({ email, selected, onSelect }) {
             <button
               type="button"
               onClick={() => onSelect(email)}
-              className="font-medium text-slate-700 hover:text-slate-950"
+              className="font-medium text-ink hover:text-neon"
             >
               {selected ? "Hide details" : "Inspect"}
             </button>

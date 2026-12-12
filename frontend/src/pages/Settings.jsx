@@ -1,26 +1,96 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Save } from "lucide-react";
+import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
+  Layers,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Save,
+  Shield,
+  Trash2,
+} from "lucide-react";
 import { ErrorState, LoadingState, PageHeader } from "../components/Feedback";
-import { fetchSettings, updateSettings } from "../services/api";
+import { useAuth } from "../context/AuthContext";
+import {
+  applyIndustryProfile,
+  fetchIndustryProfiles,
+  fetchSettings,
+  updateCurrentOrganization,
+  updateCustomConfig,
+  updateSettings,
+} from "../services/api";
 
 export default function Settings({ onNotify }) {
+  const { user, organization, refreshAuth } = useAuth();
+  const canEdit = user?.role === "administrator";
   const [items, setItems] = useState([]);
   const [threshold, setThreshold] = useState(0.45);
+  const [profiles, setProfiles] = useState([]);
+  const [selectedIndustry, setSelectedIndustry] = useState(organization?.industry || "ecommerce");
+  const [applySlaDefaults, setApplySlaDefaults] = useState(true);
+  const [applyingIndustry, setApplyingIndustry] = useState(false);
+
+  const [customCategories, setCustomCategories] = useState([]);
+  const [criticalKeywords, setCriticalKeywords] = useState("");
+  const [highKeywords, setHighKeywords] = useState("");
+  const [routingRules, setRoutingRules] = useState([]);
+  const [savingCustom, setSavingCustom] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingOrg, setSavingOrg] = useState(false);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
+  const [orgForm, setOrgForm] = useState({
+    name: organization?.name || "",
+    industry: organization?.industry || "ecommerce",
+    org_type: organization?.org_type || "",
+    timezone: organization?.timezone || "Asia/Kolkata",
+    size: organization?.size || "11-50",
+  });
+
+  useEffect(() => {
+    if (organization) {
+      setOrgForm({
+        name: organization.name || "",
+        industry: organization.industry || "ecommerce",
+        org_type: organization.org_type || "",
+        timezone: organization.timezone || "Asia/Kolkata",
+        size: organization.size || "11-50",
+      });
+      setSelectedIndustry(organization.industry || "ecommerce");
+    }
+  }, [organization]);
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
     setError("");
     setFormError("");
     try {
-      const data = await fetchSettings();
+      const [data, profileData] = await Promise.all([
+        fetchSettings(),
+        fetchIndustryProfiles().catch(() => null),
+      ]);
       setItems(data);
       if (data.length > 0 && data[0].thread_similarity_threshold !== undefined) {
         setThreshold(Number(data[0].thread_similarity_threshold));
+      }
+      if (profileData) {
+        setProfiles(profileData.profiles || []);
+        setSelectedIndustry(profileData.active_industry || "ecommerce");
+        const cfg = profileData.custom_config || {};
+        setCustomCategories(
+          (cfg.custom_categories || []).map((c) => ({
+            ...c,
+            keywordsText: Array.isArray(c.keywords) ? c.keywords.join(", ") : "",
+          }))
+        );
+        setCriticalKeywords((cfg.priority_keywords?.critical || []).join(", "));
+        setHighKeywords((cfg.priority_keywords?.high || []).join(", "));
+        setRoutingRules(cfg.routing_rules || []);
       }
     } catch (err) {
       setError(err.message || "Failed to load settings.");
@@ -95,6 +165,105 @@ export default function Settings({ onNotify }) {
     }
   }
 
+  async function handleOrgSave(e) {
+    e.preventDefault();
+    if (!canEdit) return;
+    setSavingOrg(true);
+    try {
+      await updateCurrentOrganization(orgForm);
+      await refreshAuth();
+      onNotify?.({
+        type: "success",
+        title: "Workspace updated",
+        message: "Organization profile saved.",
+      });
+    } catch (err) {
+      onNotify?.({
+        type: "error",
+        title: "Update failed",
+        message: err.message || "Could not update organization profile.",
+      });
+    } finally {
+      setSavingOrg(false);
+    }
+  }
+
+  async function handleApplyIndustry() {
+    if (!canEdit) return;
+    setApplyingIndustry(true);
+    try {
+      const res = await applyIndustryProfile({
+        industry: selectedIndustry,
+        apply_sla_defaults: applySlaDefaults,
+      });
+      await refreshAuth();
+      if (res.settings) {
+        setItems(res.settings);
+      }
+      onNotify?.({
+        type: "success",
+        title: "Industry profile applied",
+        message: applySlaDefaults
+          ? `Switched workspace to ${selectedIndustry} and updated recommended SLA deadlines.`
+          : `Switched workspace industry to ${selectedIndustry}.`,
+      });
+    } catch (err) {
+      onNotify?.({
+        type: "error",
+        title: "Industry update failed",
+        message: err.message || "Could not apply industry profile.",
+      });
+    } finally {
+      setApplyingIndustry(false);
+    }
+  }
+
+  async function handleSaveCustomConfig(e) {
+    e.preventDefault();
+    if (!canEdit) return;
+    setSavingCustom(true);
+    try {
+      const splitList = (val) =>
+        val
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      const payload = {
+        custom_categories: customCategories
+          .filter((c) => c.label.trim().length >= 2)
+          .map((c) => ({
+            label: c.label.trim(),
+            baseline_category: c.baseline_category || "general_inquiry",
+            keywords: splitList(c.keywordsText || ""),
+          })),
+        priority_keywords: {
+          critical: splitList(criticalKeywords),
+          high: splitList(highKeywords),
+        },
+        routing_rules: routingRules.filter(
+          (r) => r.match_category && r.assign_queue.trim()
+        ),
+      };
+      await updateCustomConfig(payload);
+      await refreshAuth();
+      onNotify?.({
+        type: "success",
+        title: "Custom rules saved",
+        message: "Custom categories, priority triggers, and routing rules updated.",
+      });
+    } catch (err) {
+      onNotify?.({
+        type: "error",
+        title: "Save failed",
+        message: err.message || "Could not save custom rules.",
+      });
+    } finally {
+      setSavingCustom(false);
+    }
+  }
+
+  const activeProfileSpec = profiles.find((p) => p.key === selectedIndustry);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -105,13 +274,113 @@ export default function Settings({ onNotify }) {
             type="button"
             onClick={loadSettings}
             disabled={loading || saving}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition"
+            className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-muted disabled:opacity-60 transition-colors"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             <span>Reload</span>
           </button>
         }
       />
+
+      {!canEdit && (
+        <div className="rounded-xl border border-gold/40 bg-gold-soft px-4 py-3 text-sm text-gold-ink flex items-center gap-2.5">
+          <Shield className="h-4 w-4 shrink-0" />
+          <span>
+            Read-only access: Only Administrators can modify organization workspace profile, SLA
+            deadlines, or threading thresholds (enforced by backend RBAC).
+          </span>
+        </div>
+      )}
+
+      {organization && (
+        <form
+          onSubmit={handleOrgSave}
+          className="me-card rounded-xl p-5 space-y-4"
+        >
+          <div className="flex items-center gap-2">
+            <Building2 className="h-4 w-4 text-neon" />
+            <h2 className="text-base font-semibold text-ink">Organization Workspace Profile</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div>
+              <label htmlFor="settings-org-name" className="block text-xs font-medium text-ink mb-1">
+                Organization Name
+              </label>
+              <input
+                id="settings-org-name"
+                type="text"
+                disabled={!canEdit}
+                value={orgForm.name}
+                onChange={(e) => setOrgForm((p) => ({ ...p, name: e.target.value }))}
+                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="settings-org-industry" className="block text-xs font-medium text-ink mb-1">
+                Industry
+              </label>
+              <select
+                id="settings-org-industry"
+                disabled={!canEdit}
+                value={orgForm.industry}
+                onChange={(e) => setOrgForm((p) => ({ ...p, industry: e.target.value }))}
+                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+              >
+                <option value="ecommerce">E-Commerce</option>
+                <option value="healthcare">Healthcare</option>
+                <option value="education">Education</option>
+                <option value="it">IT &amp; Software</option>
+                <option value="corporate">Corporate</option>
+                <option value="custom">Custom</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="settings-org-type" className="block text-xs font-medium text-ink mb-1">
+                Organization Type
+              </label>
+              <input
+                id="settings-org-type"
+                type="text"
+                disabled={!canEdit}
+                value={orgForm.org_type}
+                onChange={(e) => setOrgForm((p) => ({ ...p, org_type: e.target.value }))}
+                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="settings-org-tz" className="block text-xs font-medium text-ink mb-1">
+                Default Timezone
+              </label>
+              <select
+                id="settings-org-tz"
+                disabled={!canEdit}
+                value={orgForm.timezone}
+                onChange={(e) => setOrgForm((p) => ({ ...p, timezone: e.target.value }))}
+                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+              >
+                <option value="Asia/Kolkata">Asia/Kolkata</option>
+                <option value="UTC">UTC</option>
+                <option value="America/New_York">America/New_York</option>
+                <option value="Europe/London">Europe/London</option>
+                <option value="Asia/Singapore">Asia/Singapore</option>
+              </select>
+            </div>
+          </div>
+          {canEdit && (
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingOrg}
+                className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface-muted/60 hover:bg-surface-muted px-4 py-2 text-xs font-medium text-ink disabled:opacity-60 transition-colors"
+              >
+                {savingOrg ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                <span>{savingOrg ? "Saving..." : "Save Workspace Profile"}</span>
+              </button>
+            </div>
+          )}
+        </form>
+      )}
 
       {loading && <LoadingState message="Loading SLA & threading policies..." rows={5} />}
 
@@ -121,13 +390,13 @@ export default function Settings({ onNotify }) {
 
       {!loading && !error && (
         <form onSubmit={handleSubmit} className="space-y-6">
-          <section className="rounded-xl bg-white border border-slate-200 shadow-sm p-5 space-y-4">
+          <section className="me-card rounded-xl p-5 space-y-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-ink">
                 Context-Aware Threading Threshold
               </h2>
-              <p className="mt-1 text-xs text-slate-600">
-                Controls how strongly two emails from the <strong>same customer</strong> must match
+              <p className="mt-1 text-xs text-ink-muted">
+                Controls how strongly two emails from the <strong className="text-ink">same customer</strong> must match
                 before merging as a follow-up instead of opening a new ticket. Different customers
                 never merge regardless of this value.
               </p>
@@ -137,7 +406,7 @@ export default function Settings({ onNotify }) {
               <div className="w-44">
                 <label
                   htmlFor="similarity-threshold"
-                  className="block text-xs font-medium text-slate-700 mb-1"
+                  className="block text-xs font-medium text-ink mb-1"
                 >
                   Similarity Threshold (0.10 – 0.99)
                 </label>
@@ -147,27 +416,28 @@ export default function Settings({ onNotify }) {
                   step="0.05"
                   min="0.10"
                   max="0.99"
+                  disabled={!canEdit}
                   value={threshold}
                   onChange={(e) => {
                     setSavedNotice("");
                     setThreshold(e.target.value);
                   }}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink tabular-nums disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
                 />
               </div>
-              <p className="text-xs text-slate-500 max-w-md">
-                Default is <strong>0.45</strong>. Raise toward 0.75 for stricter matching or lower
+              <p className="text-xs text-ink-muted max-w-md">
+                Default is <strong className="text-ink">0.45</strong>. Raise toward 0.75 for stricter matching or lower
                 toward 0.35 for looser paraphrased follow-ups.
               </p>
             </div>
           </section>
 
-          <section className="rounded-xl bg-white border border-slate-200 shadow-sm p-5 space-y-4">
+          <section className="me-card rounded-xl p-5 space-y-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-ink">
                 SLA Deadlines &amp; Escalation Rules
               </h2>
-              <p className="mt-1 text-xs text-slate-600">
+              <p className="mt-1 text-xs text-ink-muted">
                 Set target resolution hours, how many minutes before the deadline a ticket becomes{" "}
                 <em>Approaching Deadline</em>, and whether approaching/overdue tickets escalate
                 automatically. Set 0 hours for no active SLA.
@@ -177,31 +447,32 @@ export default function Settings({ onNotify }) {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                    <th className="py-2 pr-4">Policy Category</th>
+                  <tr className="border-b border-line bg-surface-muted/60 text-xs uppercase text-ink-muted">
+                    <th className="py-2 px-3">Policy Category</th>
                     <th className="py-2 px-3">SLA Hours</th>
                     <th className="py-2 px-3">Warning Window (min)</th>
                     <th className="py-2 px-3">Auto-Escalate</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-line/70">
                   {items.map((row) => (
                     <tr key={row.category}>
-                      <td className="py-3 pr-4">
-                        <div className="font-medium text-slate-900">{row.label}</div>
-                        <div className="text-xs text-slate-500">{row.category}</div>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-ink">{row.label}</div>
+                        <div className="text-xs text-ink-muted">{row.category}</div>
                       </td>
                       <td className="py-3 px-3">
-                        <input
+                          <input
                           type="number"
                           min="0"
                           max="720"
+                          disabled={!canEdit}
                           aria-label={`SLA hours for ${row.label}`}
                           value={row.sla_hours}
                           onChange={(e) =>
                             handleItemChange(row.category, "sla_hours", Number(e.target.value))
                           }
-                          className="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums focus:border-cyan-500 focus:outline-none"
+                          className="w-24 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-sm text-ink tabular-nums disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
                         />
                       </td>
                       <td className="py-3 px-3">
@@ -209,6 +480,7 @@ export default function Settings({ onNotify }) {
                           type="number"
                           min="0"
                           max="10080"
+                          disabled={!canEdit}
                           aria-label={`Warning minutes for ${row.label}`}
                           value={row.warning_minutes}
                           onChange={(e) =>
@@ -218,18 +490,19 @@ export default function Settings({ onNotify }) {
                               Number(e.target.value)
                             )
                           }
-                          className="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums focus:border-cyan-500 focus:outline-none"
+                          className="w-28 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-sm text-ink tabular-nums disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
                         />
                       </td>
                       <td className="py-3 px-3">
-                        <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                        <label className="inline-flex items-center gap-2 text-xs text-ink">
                           <input
                             type="checkbox"
+                            disabled={!canEdit}
                             checked={Boolean(row.auto_escalate)}
                             onChange={(e) =>
                               handleItemChange(row.category, "auto_escalate", e.target.checked)
                             }
-                            className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-cyan-500"
+                            className="h-4 w-4 rounded border-line text-forest focus:ring-forest disabled:opacity-60"
                           />
                           <span>Enabled</span>
                         </label>
@@ -242,15 +515,15 @@ export default function Settings({ onNotify }) {
           </section>
 
           {formError && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
+            <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-4 py-3 text-sm text-terracotta-ink flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-terracotta" />
               <span>{formError}</span>
             </div>
           )}
 
           {savedNotice && (
-            <div className="rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900 flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-600" />
+            <div className="rounded-lg border border-electric/35 bg-royal/15 px-4 py-3 text-sm text-ice flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-neon" />
               <span>{savedNotice}</span>
             </div>
           )}
@@ -258,13 +531,321 @@ export default function Settings({ onNotify }) {
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-60 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition"
+              disabled={!canEdit || saving}
+              className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-50 px-5 py-2.5 text-sm font-medium text-ink transition-all"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               <span>{saving ? "Saving..." : "Save Settings"}</span>
             </button>
           </div>
+        </form>
+      )}
+
+      {!loading && !error && profiles.length > 0 && (
+        <section className="me-card rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-neon" />
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Industry Profile &amp; Preset Templates
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Configure domain terminology, extraction fields, and recommended SLAs while preserving all four PS01 baseline categories.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {profiles.map((prof) => {
+              const selected = selectedIndustry === prof.key;
+              return (
+                <button
+                  key={prof.key}
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => setSelectedIndustry(prof.key)}
+                  className={`text-left rounded-xl border p-3.5 transition-all disabled:opacity-75 ${
+                    selected
+                      ? "me-selected"
+                      : "border-line bg-nav hover:border-electric/45"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-ink">{prof.label}</span>
+                    {selected && (
+                      <span className="rounded-full bg-royal border border-neon/40 px-2 py-0.5 text-[10px] font-medium text-ink">
+                        Selected
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-ink-muted">{prof.description}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeProfileSpec && (
+            <div className="rounded-lg border border-line bg-canvas p-3.5 text-xs space-y-2">
+              <div>
+                <strong className="text-ink">Domain Categories Mapped to PS01:</strong>{" "}
+                <span className="text-ink-muted">
+                  {activeProfileSpec.domain_categories.map((c) => c.label).join(" • ")}
+                </span>
+              </div>
+              <div>
+                <strong className="text-ink">Auto-Extracted Fields:</strong>{" "}
+                <span className="text-ink-muted">
+                  {activeProfileSpec.extraction_fields.map((f) => f.label).join(" • ")}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {canEdit && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs text-ink">
+                <input
+                  type="checkbox"
+                  checked={applySlaDefaults}
+                  onChange={(e) => setApplySlaDefaults(e.target.checked)}
+                  className="h-4 w-4 rounded border-line accent-forest"
+                />
+                <span>Also apply recommended SLA deadlines for {selectedIndustry}</span>
+              </label>
+              <button
+                type="button"
+                disabled={applyingIndustry}
+                onClick={handleApplyIndustry}
+                className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-60 px-4 py-2 text-xs font-medium text-ink transition-all"
+              >
+                {applyingIndustry ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                <span>{applyingIndustry ? "Applying..." : "Apply Industry Profile"}</span>
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {!loading && !error && (
+        <form
+          onSubmit={handleSaveCustomConfig}
+          className="me-card rounded-xl p-5 space-y-5"
+        >
+          <div>
+            <h2 className="text-base font-semibold text-ink">
+              Custom Rules, Priority Triggers &amp; Routing
+            </h2>
+            <p className="mt-1 text-xs text-ink-muted">
+              Define organization-specific keywords that assist classification, boost ticket urgency, or log target team queues on incoming emails.
+            </p>
+          </div>
+
+          {/* Priority keywords */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="critical-kw" className="block text-xs font-medium text-ink mb-1">
+                Custom Critical Urgency Keywords (comma-separated)
+              </label>
+              <input
+                id="critical-kw"
+                type="text"
+                disabled={!canEdit}
+                value={criticalKeywords}
+                onChange={(e) => setCriticalKeywords(e.target.value)}
+                placeholder="e.g. sev-0, code blue, platinum tier"
+                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="high-kw" className="block text-xs font-medium text-ink mb-1">
+                Custom High Urgency Keywords (comma-separated)
+              </label>
+              <input
+                id="high-kw"
+                type="text"
+                disabled={!canEdit}
+                value={highKeywords}
+                onChange={(e) => setHighKeywords(e.target.value)}
+                placeholder="e.g. sla breach, vip escalation"
+                className="w-full rounded-lg border border-line bg-nav px-3 py-2 text-sm text-ink disabled:bg-surface-muted/50 focus:border-electric focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Custom categories */}
+          <div className="space-y-2.5 border-t border-line pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink">Custom Classification Rules</span>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCustomCategories((prev) => [
+                      ...prev,
+                      { label: "", baseline_category: "general_inquiry", keywordsText: "" },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1 text-xs font-medium text-ink hover:bg-surface-muted"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Rule</span>
+                </button>
+              )}
+            </div>
+            {customCategories.map((cat, idx) => (
+              <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={cat.label}
+                  onChange={(e) =>
+                    setCustomCategories((prev) =>
+                      prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row))
+                    )
+                  }
+                  placeholder="Rule label (e.g. VIP Outage)"
+                  className="sm:col-span-4 rounded-lg border border-line bg-nav px-3 py-1.5 text-xs text-ink"
+                />
+                <select
+                  disabled={!canEdit}
+                  value={cat.baseline_category}
+                  onChange={(e) =>
+                    setCustomCategories((prev) =>
+                      prev.map((row, i) =>
+                        i === idx ? { ...row, baseline_category: e.target.value } : row
+                      )
+                    )
+                  }
+                  className="sm:col-span-3 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-xs text-ink"
+                >
+                  <option value="bug_report">Maps to: Bug Report</option>
+                  <option value="refund_request">Maps to: Refund Request</option>
+                  <option value="general_inquiry">Maps to: General Inquiry</option>
+                  <option value="spam">Maps to: Spam</option>
+                </select>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={cat.keywordsText || ""}
+                  onChange={(e) =>
+                    setCustomCategories((prev) =>
+                      prev.map((row, i) =>
+                        i === idx ? { ...row, keywordsText: e.target.value } : row
+                      )
+                    )
+                  }
+                  placeholder="Keywords (comma-separated)"
+                  className="sm:col-span-4 rounded-lg border border-line bg-nav px-3 py-1.5 text-xs text-ink"
+                />
+                {canEdit && (
+                  <button
+                    type="button"
+                    aria-label="Remove custom rule"
+                    onClick={() =>
+                      setCustomCategories((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="sm:col-span-1 inline-flex justify-center rounded p-1.5 text-terracotta-ink hover:bg-terracotta-soft"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Routing rules */}
+          <div className="space-y-2.5 border-t border-line pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink">Queue Routing Rules</span>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRoutingRules((prev) => [
+                      ...prev,
+                      { match_category: "bug_report", match_urgency: "critical", assign_queue: "" },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1 text-xs font-medium text-ink hover:bg-surface-muted"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Routing</span>
+                </button>
+              )}
+            </div>
+            {routingRules.map((rule, idx) => (
+              <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <select
+                  disabled={!canEdit}
+                  value={rule.match_category}
+                  onChange={(e) =>
+                    setRoutingRules((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, match_category: e.target.value } : r))
+                    )
+                  }
+                  className="sm:col-span-4 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-xs text-ink"
+                >
+                  <option value="bug_report">Category: Bug Report</option>
+                  <option value="refund_request">Category: Refund Request</option>
+                  <option value="general_inquiry">Category: General Inquiry</option>
+                </select>
+                <select
+                  disabled={!canEdit}
+                  value={rule.match_urgency}
+                  onChange={(e) =>
+                    setRoutingRules((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, match_urgency: e.target.value } : r))
+                    )
+                  }
+                  className="sm:col-span-3 rounded-lg border border-line bg-nav px-2.5 py-1.5 text-xs text-ink"
+                >
+                  <option value="any">Urgency: Any</option>
+                  <option value="critical">Urgency: Critical</option>
+                  <option value="high">Urgency: High</option>
+                  <option value="medium">Urgency: Medium</option>
+                </select>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={rule.assign_queue}
+                  onChange={(e) =>
+                    setRoutingRules((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, assign_queue: e.target.value } : r))
+                    )
+                  }
+                  placeholder="Target Queue (e.g. Tier-2 Billing)"
+                  className="sm:col-span-4 rounded-lg border border-line bg-nav px-3 py-1.5 text-xs text-ink"
+                />
+                {canEdit && (
+                  <button
+                    type="button"
+                    aria-label="Remove routing rule"
+                    onClick={() =>
+                      setRoutingRules((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="sm:col-span-1 inline-flex justify-center rounded p-1.5 text-terracotta-ink hover:bg-terracotta-soft"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {canEdit && (
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingCustom}
+                className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow disabled:opacity-50 px-4 py-2 text-xs font-medium text-ink transition-all"
+              >
+                {savingCustom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                <span>{savingCustom ? "Saving Rules..." : "Save Custom Rules"}</span>
+              </button>
+            </div>
+          )}
         </form>
       )}
     </div>

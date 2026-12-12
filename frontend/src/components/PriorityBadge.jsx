@@ -16,25 +16,26 @@ import {
   Sparkles,
 } from "lucide-react";
 
+/* Strict urgency palette: Critical & High = #EF4444, Medium = #FACC15, Low = #22C55E (zero blue) */
 const URGENCY_STYLES = {
   critical: {
     label: "Critical",
-    classes: "bg-rose-50 text-rose-800 border-rose-200",
+    classes: "bg-[#EF4444]/20 text-[#EF4444] border-[#EF4444]/55",
     Icon: AlertOctagon,
   },
   high: {
     label: "High",
-    classes: "bg-orange-50 text-orange-800 border-orange-200",
+    classes: "bg-[#EF4444]/12 text-[#EF4444] border-[#EF4444]/35",
     Icon: AlertTriangle,
   },
   medium: {
     label: "Medium",
-    classes: "bg-amber-50 text-amber-800 border-amber-200",
+    classes: "bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/45",
     Icon: CircleDot,
   },
   low: {
     label: "Low",
-    classes: "bg-teal-50 text-teal-800 border-teal-200",
+    classes: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/40",
     Icon: MinusCircle,
   },
 };
@@ -42,22 +43,22 @@ const URGENCY_STYLES = {
 const CATEGORY_STYLES = {
   bug_report: {
     label: "Bug Report",
-    classes: "bg-slate-100 text-slate-800 border-slate-200",
+    classes: "bg-nav text-ice border-electric/35",
     Icon: Bug,
   },
   refund_request: {
     label: "Refund Request",
-    classes: "bg-cyan-50 text-cyan-900 border-cyan-200",
+    classes: "bg-surface-muted text-[#FACC15] border-[#FACC15]/35",
     Icon: RefreshCcw,
   },
   general_inquiry: {
     label: "General Inquiry",
-    classes: "bg-teal-50 text-teal-900 border-teal-200",
+    classes: "bg-sage text-ice border-electric/30",
     Icon: HelpCircle,
   },
   spam: {
     label: "Spam",
-    classes: "bg-slate-100 text-slate-600 border-slate-300",
+    classes: "bg-nav text-ink-muted border-line",
     Icon: ShieldAlert,
   },
 };
@@ -65,17 +66,17 @@ const CATEGORY_STYLES = {
 const SENTIMENT_STYLES = {
   negative: {
     label: "Negative",
-    classes: "bg-rose-50 text-rose-700 border-rose-200",
+    classes: "bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/35",
     Icon: Frown,
   },
   neutral: {
     label: "Neutral",
-    classes: "bg-slate-100 text-slate-700 border-slate-200",
+    classes: "bg-nav text-ink-muted border-line",
     Icon: Meh,
   },
   positive: {
     label: "Positive",
-    classes: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    classes: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/35",
     Icon: Smile,
   },
 };
@@ -83,22 +84,22 @@ const SENTIMENT_STYLES = {
 const STATUS_STYLES = {
   new: {
     label: "New",
-    classes: "bg-cyan-50 text-cyan-800 border-cyan-200",
+    classes: "bg-sage text-ice border-electric/40",
     Icon: Sparkles,
   },
   draft_ready: {
     label: "Draft Ready",
-    classes: "bg-amber-50 text-amber-800 border-amber-200",
+    classes: "bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/40",
     Icon: FileEdit,
   },
   ticket_created: {
     label: "Ticket Created",
-    classes: "bg-slate-100 text-slate-800 border-slate-300",
+    classes: "bg-royal/20 text-ice border-electric/50",
     Icon: Layers,
   },
   resolved: {
     label: "Resolved",
-    classes: "bg-teal-50 text-teal-800 border-teal-200",
+    classes: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/40",
     Icon: CheckCircle2,
   },
 };
@@ -106,7 +107,7 @@ const STATUS_STYLES = {
 function BadgePill({ config, fallback }) {
   const item = config || {
     label: fallback || "Unknown",
-    classes: "bg-slate-100 text-slate-700 border-slate-200",
+    classes: "bg-nav text-ink-muted border-line",
     Icon: CircleDot,
   };
   const { Icon, label, classes } = item;

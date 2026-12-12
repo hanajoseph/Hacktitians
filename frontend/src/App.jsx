@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
-import { ToastList } from "./components/Feedback";
+import { LoadingState, ToastList } from "./components/Feedback";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 import { fetchHealth } from "./services/api";
+import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Inbox from "./pages/Inbox";
 import TicketBoard from "./pages/TicketBoard";
+import Tickets from "./pages/Tickets";
 import TicketDetails from "./pages/TicketDetails";
+import IncidentRadar from "./pages/IncidentRadar";
 import Analytics from "./pages/Analytics";
+import Team from "./pages/Team";
 import Settings from "./pages/Settings";
 
-export default function App() {
+function WorkspaceShell() {
+  const { isAuthenticated, loading } = useAuth();
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState(null);
-  const [healthLoading, setHealthLoading] = useState(true);
-  const [healthError, setHealthError] = useState("");
   const [toasts, setToasts] = useState([]);
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -32,8 +38,6 @@ export default function App() {
 
   const checkHealth = useCallback(
     async (notify = false) => {
-      setHealthLoading(true);
-      setHealthError("");
       try {
         const data = await fetchHealth();
         setApiStatus(data);
@@ -46,67 +50,93 @@ export default function App() {
         }
       } catch (err) {
         setApiStatus(null);
-        const msg = err.message || "Unable to reach backend API.";
-        setHealthError(msg);
         if (notify) {
           pushToast({
             type: "error",
             title: "Backend unreachable",
-            message: msg,
+            message: err.message || "Unable to reach backend API.",
           });
         }
-      } finally {
-        setHealthLoading(false);
       }
     },
     [pushToast]
   );
 
   useEffect(() => {
-    checkHealth(false);
-  }, [checkHealth]);
+    if (isAuthenticated) {
+      checkHealth(false);
+    }
+  }, [isAuthenticated, checkHealth]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen text-ink flex items-center justify-center p-6">
+        <div className="w-full max-w-md">
+          <LoadingState message="Verifying MailPilot workspace session..." rows={3} />
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
 
   return (
-    <BrowserRouter>
-      <div className="min-h-screen bg-[#f5f7fa] text-slate-900 flex">
-        <Sidebar
-          open={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
+    <div className="min-h-screen text-ink flex">
+      <Sidebar
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        apiStatus={apiStatus}
+        onOrgSwitched={(updatedOrg) => {
+          setWorkspaceVersion((prev) => prev + 1);
+          if (updatedOrg) {
+            pushToast({
+              type: "success",
+              title: "Organization switched",
+              message: `Now viewing ${updatedOrg.name}.`,
+            });
+          }
+        }}
+      />
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        <Topbar
+          onMenuClick={() => setSidebarOpen(true)}
           apiStatus={apiStatus}
+          onCheckHealth={() => checkHealth(true)}
         />
 
-        <div className="flex-1 min-w-0 flex flex-col">
-          <Topbar
-            onMenuClick={() => setSidebarOpen(true)}
-            apiStatus={apiStatus}
-            onCheckHealth={() => checkHealth(true)}
-          />
-
-          <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
-            <Routes>
-              <Route
-                path="/"
-                element={
-                  <Dashboard
-                    apiStatus={apiStatus}
-                    healthLoading={healthLoading}
-                    healthError={healthError}
-                    onRecheckHealth={() => checkHealth(true)}
-                  />
-                }
-              />
-              <Route path="/inbox" element={<Inbox onNotify={pushToast} />} />
-              <Route path="/board" element={<TicketBoard onNotify={pushToast} />} />
-              <Route path="/tickets/:ticketId" element={<TicketDetails onNotify={pushToast} />} />
-              <Route path="/analytics" element={<Analytics />} />
-              <Route path="/settings" element={<Settings onNotify={pushToast} />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </main>
-        </div>
-
-        <ToastList toasts={toasts} onDismiss={dismissToast} />
+        <main key={workspaceVersion} className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/inbox" element={<Inbox onNotify={pushToast} />} />
+            <Route path="/board" element={<TicketBoard onNotify={pushToast} />} />
+            <Route path="/tickets" element={<Tickets />} />
+            <Route path="/tickets/:ticketId" element={<TicketDetails onNotify={pushToast} />} />
+            <Route path="/incidents" element={<IncidentRadar />} />
+            <Route path="/analytics" element={<Analytics />} />
+            <Route path="/team" element={<Team />} />
+            <Route path="/settings" element={<Settings onNotify={pushToast} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </main>
       </div>
+
+      <ToastList toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/*" element={<WorkspaceShell />} />
+        </Routes>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

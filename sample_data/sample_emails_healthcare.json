@@ -1,0 +1,67 @@
+[
+  {
+    "message_id": "hc-demo-001",
+    "sender_name": "Neha Kulkarni",
+    "sender_email": "neha.kulkarni@synthetic-patient.example",
+    "subject": "Appointment reschedule request for APT-4410",
+    "body": "Hello Cardiology Desk, please reschedule my follow-up appointment APT-4410 from Friday morning to Monday afternoon. You can reach me on +91 98111 22440.",
+    "hours_ago": 3.5
+  },
+  {
+    "message_id": "hc-demo-002",
+    "sender_name": "Dr. Arvind Nair",
+    "sender_email": "arvind.nair@synthetic-clinic.example",
+    "subject": "CRITICAL: Patient portal down during lab results upload",
+    "body": "Production down! Our patient portal is returning 500 error across all users and staff cannot access essential lab report records or telehealth appointments.",
+    "hours_ago": 1.2
+  },
+  {
+    "message_id": "hc-demo-003",
+    "sender_name": "Sanjay Verma",
+    "sender_email": "sanjay.verma@synthetic-patient.example",
+    "subject": "Hospital bill charged twice for Radiology visit",
+    "body": "Hello Billing Desk, I was charged twice for my outpatient invoice PAY-77410 under account ACC-5501. Please review and process a refund for the duplicate payment.",
+    "hours_ago": 6.0
+  },
+  {
+    "message_id": "hc-demo-004",
+    "sender_name": "Sanjay Verma",
+    "sender_email": "sanjay.verma@synthetic-patient.example",
+    "subject": "Re: Hospital bill charged twice for Radiology visit",
+    "body": "Following up on invoice PAY-77410 — I am still waiting for confirmation on my billing refund request.",
+    "hours_ago": 2.0
+  },
+  {
+    "message_id": "hc-demo-005",
+    "sender_name": "Meera Iyer",
+    "sender_email": "meera.iyer@synthetic-patient.example",
+    "subject": "Requesting copy of discharge summary and lab results",
+    "body": "Hi Admissions Desk, could you share the procedure to download my lab results from the portal? Account ACC-7822.",
+    "hours_ago": 14.0,
+    "sample_resolved_hours_after": 3.0
+  },
+  {
+    "message_id": "hc-demo-006",
+    "sender_name": "Kiran Rao",
+    "sender_email": "kiran.rao@synthetic-patient.example",
+    "subject": "Patient portal login failure for booking APT-4498",
+    "body": "I cannot log in to confirm appointment APT-4498 in Pediatrics. Every login attempt shows an authentication error.",
+    "hours_ago": 4.2
+  },
+  {
+    "message_id": "hc-demo-007",
+    "sender_name": "Ritu Sharma",
+    "sender_email": "ritu.sharma@synthetic-patient.example",
+    "subject": "Hospital bill charged twice for outpatient consultation",
+    "body": "Hi, my card shows a double charge for consultation billing PAY-77499. Kindly verify and issue a billing refund.",
+    "hours_ago": 5.0
+  },
+  {
+    "message_id": "hc-demo-008",
+    "sender_name": "Clinic Deals",
+    "sender_email": "promo@supplements-blast.example",
+    "subject": "100% free medical SEO backlinks and guaranteed ROI!",
+    "body": "Act now! Limited time offer at http://bit.ly/free-clinic-seo — unsubscribe here anytime.",
+    "hours_ago": 8.0
+  }
+]

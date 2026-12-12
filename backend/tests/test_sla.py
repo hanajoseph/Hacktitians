@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.database import create_db_engine, get_db, init_db
 from app.main import app
-from app.models import Settings, Ticket
+from app.models import Organization, Settings, Ticket
 from app.services.sla import (
     apply_sla_escalation,
     calculate_sla_deadline,
@@ -17,6 +17,7 @@ from app.services.sla import (
     format_ist,
     load_settings_map,
 )
+from tests.auth_helper import authenticate_client
 
 
 @pytest.fixture()
@@ -35,6 +36,7 @@ def client_and_session(tmp_path: Path):
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as test_client:
+        authenticate_client(test_client)
         yield test_client, TestingSessionLocal
     app.dependency_overrides.clear()
     engine.dispose()
@@ -199,3 +201,38 @@ def test_spam_has_no_active_sla_and_settings_api_persists(client_and_session) ->
     assert refund_res.status_code == 201
     t = refund_res.json()["ticket"]
     assert t["sla_deadline_ist"].startswith("2026-12-12T22:00:00+05:30")
+
+
+def test_list_tickets_get_does_not_mutate_db_rows(client_and_session) -> None:
+    client, SessionFactory = client_and_session
+    created = datetime(2026, 12, 10, 0, 0, 0, tzinfo=timezone.utc)
+    with SessionFactory() as db:
+        default_org = db.query(Organization).order_by(Organization.id.asc()).first()
+        s_map = load_settings_map(db)
+        deadline = calculate_sla_deadline(created, "general_inquiry", "low", s_map)
+        db.add(
+            Ticket(
+                organization_id=default_org.id,
+                ticket_number="MP-9010",
+                customer_email="readonly@example.com",
+                subject="Old inquiry",
+                normalized_subject="old inquiry",
+                category="general_inquiry",
+                urgency="low",
+                sentiment="neutral",
+                status="new",
+                created_at=created,
+                updated_at=created,
+                sla_deadline=deadline,
+            )
+        )
+        db.commit()
+
+    res = client.get("/api/tickets")
+    assert res.status_code == 200
+    rows = res.json()
+    assert len(rows) == 1
+    assert rows[0]["sla_status"] == "overdue"
+    # GET must remain read-only: urgency stays 'low' without creating sla_escalated rows
+    assert rows[0]["urgency"] == "low"
+

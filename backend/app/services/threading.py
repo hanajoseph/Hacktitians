@@ -51,9 +51,16 @@ def _overlap_coefficient(tokens_a: set[str], tokens_b: set[str]) -> float:
     return len(tokens_a & tokens_b) / min(len(tokens_a), len(tokens_b))
 
 
-def get_thread_similarity_threshold(db: Session, default: float = 0.45) -> float:
+def get_thread_similarity_threshold(
+    db: Session,
+    organization_id: int | None = None,
+    default: float = 0.45,
+) -> float:
     """Read configurable thread similarity threshold from Settings."""
-    row = db.query(Settings).order_by(Settings.id.asc()).first()
+    query = db.query(Settings)
+    if organization_id is not None:
+        query = query.filter(Settings.organization_id == organization_id)
+    row = query.order_by(Settings.id.asc()).first()
     if row is None or row.thread_similarity_threshold is None:
         return default
     return float(row.thread_similarity_threshold)
@@ -147,6 +154,7 @@ def find_matching_ticket(
     category: str,
     order_id: str | None,
     account_id: str | None,
+    organization_id: int | None = None,
     threshold: float | None = None,
 ) -> ThreadMatchResult | None:
     """Find the best same-customer open ticket exceeding the similarity threshold."""
@@ -155,20 +163,20 @@ def find_matching_ticket(
 
     normalized_sender = sender_email.strip().lower()
     active_threshold = (
-        threshold if threshold is not None else get_thread_similarity_threshold(db)
+        threshold
+        if threshold is not None
+        else get_thread_similarity_threshold(db, organization_id=organization_id)
     )
 
-    candidates = (
-        db.query(Ticket)
-        .options(selectinload(Ticket.emails))
-        .filter(
-            Ticket.customer_email.ilike(normalized_sender),
-            Ticket.status != "resolved",
-            Ticket.category != "spam",
-        )
-        .order_by(Ticket.updated_at.desc(), Ticket.id.desc())
-        .all()
+    query = db.query(Ticket).options(selectinload(Ticket.emails)).filter(
+        Ticket.customer_email.ilike(normalized_sender),
+        Ticket.status != "resolved",
+        Ticket.category != "spam",
     )
+    if organization_id is not None:
+        query = query.filter(Ticket.organization_id == organization_id)
+
+    candidates = query.order_by(Ticket.updated_at.desc(), Ticket.id.desc()).all()
 
     # Filter strictly in Python on exact lowercased email in case DB collation/wildcards differ
     exact_sender_candidates = [

@@ -14,6 +14,8 @@ TicketStatus = Literal["new", "draft_ready", "ticket_created", "resolved"]
 TicketCategory = Literal["bug_report", "refund_request", "general_inquiry", "spam"]
 TicketUrgency = Literal["critical", "high", "medium", "low"]
 TicketSentiment = Literal["negative", "neutral", "positive"]
+UserRole = Literal["administrator", "manager", "support_agent"]
+IndustryType = Literal["healthcare", "ecommerce", "education", "it", "corporate", "custom"]
 
 
 def ensure_utc(dt: datetime | None) -> datetime | None:
@@ -109,6 +111,106 @@ class DemoResetRequest(BaseModel):
     """Confirmation payload required before clearing demo data."""
 
     confirm: bool = False
+
+
+class OrganizationResponse(BaseModel):
+    """Serialized Organization workspace."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    industry: str
+    org_type: str
+    timezone: str
+    size: str | None = None
+    custom_config: dict | None = None
+    created_at: datetime
+
+
+class UserResponse(BaseModel):
+    """Safe user profile without password hash."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    full_name: str
+    email: str
+    role: str
+    is_active: bool
+    created_at: datetime
+
+
+class LoginRequest(BaseModel):
+    """MailPilot application login credentials."""
+
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=1, max_length=255)
+    remember_me: bool = False
+
+    @field_validator("email")
+    @classmethod
+    def _validate_login_email(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not EMAIL_REGEX.match(cleaned):
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
+
+
+class OnboardRequest(BaseModel):
+    """Create a new organization workspace and initial Administrator account."""
+
+    organization_name: str = Field(..., min_length=2, max_length=200)
+    industry: IndustryType = "ecommerce"
+    org_type: str = Field(default="Support Operations", min_length=2, max_length=64)
+    timezone: str = Field(default="Asia/Kolkata", min_length=2, max_length=64)
+    size: str | None = Field(default=None, max_length=64)
+    full_name: str = Field(..., min_length=2, max_length=200)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=6, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_onboard_email(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not EMAIL_REGEX.match(cleaned):
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
+
+
+class AuthTokenResponse(BaseModel):
+    """Returned after successful login or workspace onboarding."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_at: datetime
+    user: UserResponse
+    organization: OrganizationResponse
+
+
+class MeResponse(BaseModel):
+    """Current authenticated user, active organization, and switchable workspaces."""
+
+    user: UserResponse
+    organization: OrganizationResponse
+    organizations: list[OrganizationResponse] = Field(default_factory=list)
+
+
+class OrganizationSwitchRequest(BaseModel):
+    """Target organization ID for Administrator workspace switching."""
+
+    organization_id: int = Field(..., ge=1)
+
+
+class OrganizationUpdateRequest(BaseModel):
+    """Editable fields on the current organization profile."""
+
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    industry: IndustryType | None = None
+    org_type: str | None = Field(default=None, min_length=2, max_length=64)
+    timezone: str | None = Field(default=None, min_length=2, max_length=64)
+    size: str | None = Field(default=None, max_length=64)
 
 
 class ActivityResponse(BaseModel):
@@ -245,3 +347,67 @@ class SettingsItemResponse(BaseModel):
     warning_minutes: int
     thread_similarity_threshold: float
     auto_escalate: bool
+
+
+class CustomCategoryRule(BaseModel):
+    """Custom classification rule mapped to a baseline PS01 category."""
+
+    key: str | None = None
+    label: str = Field(..., min_length=2, max_length=80)
+    baseline_category: TicketCategory = "general_inquiry"
+    keywords: list[str] = Field(default_factory=list)
+
+
+class CustomPriorityKeywords(BaseModel):
+    """Organization-defined urgency keywords."""
+
+    critical: list[str] = Field(default_factory=list)
+    high: list[str] = Field(default_factory=list)
+
+
+class RoutingRule(BaseModel):
+    """Organization routing rule mapping category/urgency to a queue."""
+
+    match_category: str = Field(..., min_length=1, max_length=64)
+    match_urgency: str = Field(default="any", max_length=32)
+    assign_queue: str = Field(..., min_length=1, max_length=80)
+
+
+class CustomConfigPayload(BaseModel):
+    """Custom rules stored on an Organization profile."""
+
+    custom_categories: list[CustomCategoryRule] = Field(default_factory=list)
+    priority_keywords: CustomPriorityKeywords = Field(default_factory=CustomPriorityKeywords)
+    routing_rules: list[RoutingRule] = Field(default_factory=list)
+
+
+class ApplyIndustryRequest(BaseModel):
+    """Switch active organization industry and optionally reset SLA presets."""
+
+    industry: IndustryType
+    apply_sla_defaults: bool = True
+
+
+class BulkPreviewRow(BaseModel):
+    """Single parsed row from a non-destructive CSV/JSON upload preview."""
+
+    row_index: int
+    status: Literal["ready", "duplicate", "invalid"]
+    sender_name: str | None = None
+    sender_email: str | None = None
+    subject: str | None = None
+    received_at: str | None = None
+    error: str | None = None
+
+
+class BulkPreviewResponse(BaseModel):
+    """Validation and duplicate pre-check summary prior to importing."""
+
+    filename: str
+    total_rows: int
+    valid_count: int
+    duplicate_count: int
+    invalid_count: int
+    detected_columns: list[str] = Field(default_factory=list)
+    resolved_mapping: dict[str, str] = Field(default_factory=dict)
+    rows: list[BulkPreviewRow] = Field(default_factory=list)

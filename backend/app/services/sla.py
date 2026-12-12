@@ -66,9 +66,15 @@ def format_duration(total_seconds: int) -> str:
     return " ".join(parts[:2])
 
 
-def load_settings_map(db: Session) -> dict[str, Settings]:
-    """Load Settings rows keyed by policy category."""
-    rows = db.query(Settings).all()
+def load_settings_map(
+    db: Session,
+    organization_id: int | None = None,
+) -> dict[str, Settings]:
+    """Load Settings rows keyed by policy category, scoped to org when specified."""
+    query = db.query(Settings)
+    if organization_id is not None:
+        query = query.filter(Settings.organization_id == organization_id)
+    rows = query.order_by(Settings.id.asc()).all()
     return {row.category: row for row in rows}
 
 
@@ -205,6 +211,7 @@ def apply_sla_escalation(
         ticket.urgency = target_urgency
         db.add(
             Activity(
+                organization_id=ticket.organization_id,
                 ticket_id=ticket.id,
                 activity_type="sla_escalated",
                 description=(

@@ -27,9 +27,16 @@ def compute_body_hash(body: str) -> str:
     return hashlib.sha256(normalize_body(body).encode("utf-8")).hexdigest()
 
 
-def compute_dedup_key(sender_email: str, subject: str, body_hash: str) -> str:
-    """Compute a stable fingerprint from sender, normalized subject, and body hash."""
-    raw = f"{sender_email.strip().lower()}|{normalize_subject(subject)}|{body_hash}"
+def compute_dedup_key(
+    sender_email: str,
+    subject: str,
+    body_hash: str,
+    *,
+    organization_id: int | None = None,
+) -> str:
+    """Compute a stable fingerprint scoped by organization when provided."""
+    org_prefix = f"{organization_id}|" if organization_id is not None else ""
+    raw = f"{org_prefix}{sender_email.strip().lower()}|{normalize_subject(subject)}|{body_hash}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -38,10 +45,17 @@ def find_duplicate_email(
     *,
     message_id: str | None,
     dedup_key: str,
+    organization_id: int | None = None,
 ) -> Email | None:
-    """Find an existing email matching either message_id or deterministic dedup_key."""
+    """Find an existing email matching message_id or dedup_key within the organization."""
     if message_id:
-        by_msg_id = db.query(Email).filter(Email.message_id == message_id).first()
+        q = db.query(Email).filter(Email.message_id == message_id)
+        if organization_id is not None:
+            q = q.filter(Email.organization_id == organization_id)
+        by_msg_id = q.first()
         if by_msg_id is not None:
             return by_msg_id
-    return db.query(Email).filter(Email.dedup_key == dedup_key).first()
+    q2 = db.query(Email).filter(Email.dedup_key == dedup_key)
+    if organization_id is not None:
+        q2 = q2.filter(Email.organization_id == organization_id)
+    return q2.first()

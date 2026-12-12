@@ -1,11 +1,59 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+const TOKEN_STORAGE_KEY = "mailpilot_auth_token";
+let onUnauthorizedCallback = null;
+
+export function getAuthToken() {
+  try {
+    return (
+      window.sessionStorage.getItem(TOKEN_STORAGE_KEY) ||
+      window.localStorage.getItem(TOKEN_STORAGE_KEY) ||
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token, rememberMe = true) {
+  try {
+    window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    if (!token) return;
+    if (rememberMe) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    }
+  } catch {
+    // Ignore storage quota / private-mode restrictions cleanly.
+  }
+}
+
+export function clearAuthToken() {
+  try {
+    window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage cleanup errors.
+  }
+}
+
+export function setUnauthorizedHandler(handler) {
+  onUnauthorizedCallback = typeof handler === "function" ? handler : null;
+}
 
 export async function apiRequest(path, options = {}) {
   const url = `${API_BASE_URL}${path}`;
   const isFormData = options.body instanceof FormData;
-  const headers = isFormData
-    ? { ...(options.headers || {}) }
-    : { "Content-Type": "application/json", ...(options.headers || {}) };
+  const token = getAuthToken();
+  const baseHeaders = isFormData ? {} : { "Content-Type": "application/json" };
+  if (token) {
+    baseHeaders.Authorization = `Bearer ${token}`;
+  }
+  const headers = {
+    ...baseHeaders,
+    ...(options.headers || {}),
+  };
 
   const response = await fetch(url, {
     ...options,
@@ -13,6 +61,16 @@ export async function apiRequest(path, options = {}) {
   });
 
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      !path.startsWith("/api/auth/login") &&
+      !path.startsWith("/api/auth/onboard")
+    ) {
+      clearAuthToken();
+      if (onUnauthorizedCallback) {
+        onUnauthorizedCallback();
+      }
+    }
     let detail = `Request failed (${response.status})`;
     try {
       const errBody = await response.json();
@@ -22,7 +80,9 @@ export async function apiRequest(path, options = {}) {
     } catch {
       // Keep HTTP status fallback when response is not JSON.
     }
-    throw new Error(detail);
+    const err = new Error(detail);
+    err.status = response.status;
+    throw err;
   }
 
   return response.json();
@@ -50,17 +110,32 @@ export function ingestEmail(payload) {
   });
 }
 
-export function uploadEmailFile(file) {
+export function previewEmailFile(file, fieldMapping = null) {
   const formData = new FormData();
   formData.append("file", file);
+  if (fieldMapping && Object.keys(fieldMapping).length > 0) {
+    formData.append("field_mapping", JSON.stringify(fieldMapping));
+  }
+  return apiRequest("/api/emails/preview", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function uploadEmailFile(file, fieldMapping = null) {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (fieldMapping && Object.keys(fieldMapping).length > 0) {
+    formData.append("field_mapping", JSON.stringify(fieldMapping));
+  }
   return apiRequest("/api/emails/upload", {
     method: "POST",
     body: formData,
   });
 }
 
-export function loadSampleEmails() {
-  return apiRequest("/api/emails/load-samples", {
+export function loadSampleEmails(dataset = "default") {
+  return apiRequest(`/api/emails/load-samples${buildQuery({ dataset })}`, {
     method: "POST",
   });
 }
@@ -145,4 +220,72 @@ export function updateSettings(payload) {
     method: "PUT",
     body: JSON.stringify(payload),
   });
+}
+
+export function fetchIndustryProfiles() {
+  return apiRequest("/api/settings/profiles");
+}
+
+export function applyIndustryProfile(payload) {
+  return apiRequest("/api/settings/apply-industry", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateCustomConfig(payload) {
+  return apiRequest("/api/settings/custom-config", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchDemoAccounts() {
+  return apiRequest("/api/auth/demo-accounts");
+}
+
+export function loginUser(payload) {
+  return apiRequest("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function onboardWorkspace(payload) {
+  return apiRequest("/api/auth/onboard", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function logoutUser() {
+  return apiRequest("/api/auth/logout", {
+    method: "POST",
+  });
+}
+
+export function fetchMe() {
+  return apiRequest("/api/auth/me");
+}
+
+export function fetchOrganizations() {
+  return apiRequest("/api/organizations");
+}
+
+export function switchOrganization(organizationId) {
+  return apiRequest("/api/organizations/switch", {
+    method: "POST",
+    body: JSON.stringify({ organization_id: organizationId }),
+  });
+}
+
+export function updateCurrentOrganization(payload) {
+  return apiRequest("/api/organizations/current", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchTeamUsers() {
+  return apiRequest("/api/users");
 }

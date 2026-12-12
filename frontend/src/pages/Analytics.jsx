@@ -76,7 +76,7 @@ export default function Analytics() {
             type="button"
             onClick={loadAnalytics}
             disabled={loading}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition"
+            className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-muted disabled:opacity-60 transition-colors"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh Analytics</span>
@@ -98,14 +98,14 @@ export default function Analytics() {
               value={overview.total_emails}
               hint={`${overview.total_tickets} total tickets`}
               icon={Mail}
-              accent="cyan"
+              accent="forest"
             />
             <StatCard
               label="Resolved / Open"
               value={`${overview.resolved_tickets} / ${overview.open_tickets}`}
               hint="Ticket lifecycle ratio"
               icon={CheckCircle2}
-              accent="teal"
+              accent="green"
             />
             <StatCard
               label="SLA Compliance"
@@ -116,28 +116,28 @@ export default function Analytics() {
               }
               hint="Tracked non-spam tickets"
               icon={ShieldCheck}
-              accent="teal"
+              accent="forest"
             />
             <StatCard
               label="Avg Resolution"
               value={formatHours(overview.avg_resolution_hours)}
               hint="Mean hours to resolve"
               icon={Clock}
-              accent="slate"
+              accent="muted"
             />
             <StatCard
               label="Duplicates Blocked"
               value={overview.duplicates_prevented}
               hint="Prevented at ingestion"
               icon={CopyX}
-              accent="amber"
+              accent="gold"
             />
             <StatCard
               label="Merged Follow-ups"
               value={overview.merged_followups}
               hint="Context-threaded replies"
               icon={GitMerge}
-              accent="cyan"
+              accent="forest"
             />
           </div>
 
@@ -149,7 +149,7 @@ export default function Analytics() {
               action={
                 <Link
                   to="/inbox"
-                  className="inline-flex items-center gap-2 rounded-lg bg-teal-600 hover:bg-teal-700 px-4 py-2 text-sm font-medium text-white"
+                  className="inline-flex items-center gap-2 rounded-lg bg-royal hover:bg-electric me-primary-glow px-4 py-2 text-sm font-medium text-ink transition-all"
                 >
                   <Inbox className="h-4 w-4" />
                   <span>Open Smart Inbox</span>
@@ -188,24 +188,24 @@ export default function Analytics() {
                 </ChartCard>
               </div>
 
-              <div className="rounded-xl bg-white border border-slate-200 p-5 shadow-sm overflow-x-auto">
-                <h2 className="text-sm font-semibold text-slate-900 mb-3">
+              <div className="me-card rounded-xl p-5 overflow-x-auto">
+                <h2 className="text-sm font-semibold text-ink mb-3">
                   Category Summary Table
                 </h2>
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                      <th className="py-2 pr-4">Category</th>
-                      <th className="py-2 px-4">Emails</th>
-                      <th className="py-2 px-4">Tickets</th>
+                    <tr className="border-b border-line bg-nav/80 text-xs uppercase text-ink-muted">
+                      <th className="py-2 px-3">Category</th>
+                      <th className="py-2 px-3">Emails</th>
+                      <th className="py-2 px-3">Tickets</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-line/70">
                     {categories.map((row) => (
                       <tr key={row.category}>
-                        <td className="py-2.5 pr-4 font-medium text-slate-900">{row.label}</td>
-                        <td className="py-2.5 px-4 tabular-nums text-slate-700">{row.email_count}</td>
-                        <td className="py-2.5 px-4 tabular-nums text-slate-700">{row.ticket_count}</td>
+                        <td className="py-2.5 px-3 font-medium text-ink">{row.label}</td>
+                        <td className="py-2.5 px-3 tabular-nums text-ink-muted">{row.email_count}</td>
+                        <td className="py-2.5 px-3 tabular-nums text-ink-muted">{row.ticket_count}</td>
                       </tr>
                     ))}
                   </tbody>

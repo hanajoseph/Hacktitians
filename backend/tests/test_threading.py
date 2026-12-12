@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from app.database import create_db_engine, get_db, init_db
 from app.main import app
 from app.models import Settings
+from tests.auth_helper import authenticate_client
 
 
 @pytest.fixture()
@@ -27,6 +28,7 @@ def client_and_session(tmp_path: Path):
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as test_client:
+        authenticate_client(test_client)
         yield test_client, TestingSessionLocal
     app.dependency_overrides.clear()
     engine.dispose()

@@ -1,38 +1,55 @@
-export function StatCard({ label, value, hint, icon: Icon, accent = "cyan", loading = false }) {
+export function StatCard({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  accent = "forest",
+  loading = false,
+  live = false,
+  visual = null,
+}) {
   const accentMap = {
-    cyan: "bg-cyan-50 text-cyan-700 border-cyan-100",
-    teal: "bg-teal-50 text-teal-700 border-teal-100",
-    amber: "bg-amber-50 text-amber-700 border-amber-100",
-    rose: "bg-rose-50 text-rose-700 border-rose-100",
-    slate: "bg-slate-100 text-slate-700 border-slate-200",
+    forest: "bg-royal/20 text-neon border-electric/35 shadow-[0_0_12px_rgba(22,139,255,0.2)]",
+    terracotta: "bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/35",
+    gold: "bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/35",
+    green: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/35",
+    muted: "bg-nav text-ice border-line",
   };
 
   return (
-    <div className="rounded-xl bg-white border border-slate-200/90 p-5 shadow-sm hover:shadow-md transition-shadow">
+    <div className="me-card rounded-xl p-5 hover:border-electric/45 transition-all flex flex-col justify-between gap-3">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs font-medium uppercase tracking-wider text-slate-500">
-            {label}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium tracking-wide text-ink-muted">{label}</span>
+            {live && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#22C55E]/35 bg-[#22C55E]/12 px-2 py-0.5 text-[10px] font-medium text-[#22C55E]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
+                Live
+              </span>
+            )}
           </div>
           {loading ? (
-            <div className="mt-2 h-8 w-20 rounded bg-slate-100 animate-pulse" />
+            <div className="mt-2 h-8 w-20 rounded bg-surface-muted animate-pulse" />
           ) : (
-            <div className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
+            <div className="mt-2 text-2xl sm:text-[26px] font-semibold tracking-tight text-ink tabular-nums leading-none">
               {value ?? "—"}
             </div>
           )}
-          {hint && <div className="mt-1.5 text-xs text-slate-500">{hint}</div>}
+          {hint && <div className="mt-2 text-xs text-ink-muted">{hint}</div>}
         </div>
-        {Icon && (
+        {Icon && !live && (
           <div
-            className={`h-10 w-10 rounded-lg border flex items-center justify-center shrink-0 ${
-              accentMap[accent] || accentMap.cyan
+            className={`h-9 w-9 rounded-lg border flex items-center justify-center shrink-0 ${
+              accentMap[accent] || accentMap.forest
             }`}
           >
-            <Icon className="h-5 w-5" />
+            <Icon className="h-4 w-4" />
           </div>
         )}
       </div>
+
+      {!loading && visual && <div className="pt-1">{visual}</div>}
     </div>
   );
 }

@@ -6,6 +6,7 @@ always returned as None (never fabricated).
 
 from dataclasses import asdict, dataclass
 import re
+from typing import Any
 
 ORDER_ID_RE = re.compile(
     r"\b((?:ORD|ORDER)[-#:\s]*\d{3,10})\b",
@@ -31,6 +32,16 @@ SIGNATURE_NAME_RE = re.compile(
     r"(?:[Tt]hanks|[Tt]hank\s+you|[Rr]egards|[Bb]est|[Ss]incerely|[Cc]heers)[,!]?\s*\n+\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b"
 )
 WHITESPACE_RE = re.compile(r"\s+")
+APPOINTMENT_REF_RE = re.compile(r"\b((?:APT|APPT)[-#:\s]*\d{3,10})\b", re.IGNORECASE)
+STUDENT_ID_RE = re.compile(r"\b((?:STU|REG)[-#:\s]*(?:\d{2,4}-)?\d{3,10})\b", re.IGNORECASE)
+INCIDENT_REF_RE = re.compile(r"\b((?:INC|PRB|JIRA)[-#:\s]*\d{3,10})\b", re.IGNORECASE)
+PAYMENT_REF_RE = re.compile(r"\b((?:PAY|TXN|INV)[-#:\s]*\d{3,12})\b", re.IGNORECASE)
+DEPARTMENT_RE = re.compile(
+    r"\b(Cardiology|Radiology|Orthopedics|Pediatrics|Billing\s+Desk|Pharmacy|Lab(?:oratory)?|Admissions|Examinations)\b",
+    re.IGNORECASE,
+)
+ENVIRONMENT_RE = re.compile(r"\b(production|staging|sandbox|uat)\b", re.IGNORECASE)
+COURSE_RE = re.compile(r"(?:course|program|semester)\s*[:#-]\s*([A-Za-z0-9\s\-]{3,40})", re.IGNORECASE)
 
 NON_NAME_SIGNATURES = {
     "support",
@@ -54,10 +65,14 @@ class ExtractedInfo:
     phone: str | None
     summary: str
     requested_action: str | None
+    industry_fields: dict[str, str] | None = None
 
-    def to_dict(self) -> dict[str, str | None]:
-        """Serialize extracted details for JSON persistence."""
-        return asdict(self)
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize extracted details for JSON persistence without fabricating missing keys."""
+        data = asdict(self)
+        if not data.get("industry_fields"):
+            data.pop("industry_fields", None)
+        return data
 
 
 def _normalize_identifier(raw: str, canonical_prefix: str) -> str:
@@ -149,6 +164,43 @@ def _infer_requested_action(text: str, category: str, order_id: str | None) -> s
     return None
 
 
+def _extract_industry_fields(text: str, industry: str) -> dict[str, str] | None:
+    """Extract industry-specific structured fields strictly when explicitly present."""
+    fields: dict[str, str] = {}
+    ind = (industry or "ecommerce").strip().lower()
+
+    if ind == "healthcare":
+        apt = APPOINTMENT_REF_RE.search(text)
+        if apt:
+            fields["appointment_ref"] = re.sub(r"[\s:#]+", "-", apt.group(1).strip().upper())
+        dept = DEPARTMENT_RE.search(text)
+        if dept:
+            fields["department"] = WHITESPACE_RE.sub(" ", dept.group(1)).strip().title()
+    elif ind == "education":
+        stu = STUDENT_ID_RE.search(text)
+        if stu:
+            fields["student_id"] = re.sub(r"[\s:#]+", "-", stu.group(1).strip().upper())
+        crs = COURSE_RE.search(text)
+        if crs:
+            fields["course"] = WHITESPACE_RE.sub(" ", crs.group(1)).strip(" ,;.")
+    elif ind == "it":
+        inc = INCIDENT_REF_RE.search(text)
+        if inc:
+            fields["incident_ref"] = re.sub(r"[\s:#]+", "-", inc.group(1).strip().upper())
+        env = ENVIRONMENT_RE.search(text)
+        if env:
+            fields["environment"] = env.group(1).lower()
+    else:
+        pay = PAYMENT_REF_RE.search(text)
+        if pay:
+            fields["payment_ref"] = re.sub(r"[\s:#]+", "-", pay.group(1).strip().upper())
+        inc = INCIDENT_REF_RE.search(text)
+        if inc:
+            fields["incident_ref"] = re.sub(r"[\s:#]+", "-", inc.group(1).strip().upper())
+
+    return fields or None
+
+
 def extract_email_info(
     *,
     sender_name: str | None,
@@ -156,6 +208,7 @@ def extract_email_info(
     subject: str,
     body: str,
     category: str = "general_inquiry",
+    industry: str = "ecommerce",
 ) -> ExtractedInfo:
     """Extract customer identifiers, concise summary, and requested action safely."""
     combined_text = f"{subject or ''}\n{body or ''}"
@@ -165,6 +218,7 @@ def extract_email_info(
     resolved_name = _extract_sender_name(sender_name, body or "")
     summary = _build_summary(subject, body)
     requested_action = _infer_requested_action(combined_text, category, order_id)
+    industry_fields = _extract_industry_fields(combined_text, industry)
 
     return ExtractedInfo(
         sender_name=resolved_name,
@@ -174,4 +228,5 @@ def extract_email_info(
         phone=phone,
         summary=summary,
         requested_action=requested_action,
+        industry_fields=industry_fields,
     )

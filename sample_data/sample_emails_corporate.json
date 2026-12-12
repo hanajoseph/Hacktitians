@@ -1,0 +1,51 @@
+[
+  {
+    "message_id": "corp-demo-001",
+    "sender_name": "Priya Menon",
+    "sender_email": "priya.menon@enterprise-staff.example",
+    "subject": "VPN and corporate badge access broken across Floor 4",
+    "body": "Urgent system unavailable issue: badge access and VPN offline for all team members on Floor 4; staff cannot access essential ERP tools.",
+    "hours_ago": 2.1
+  },
+  {
+    "message_id": "corp-demo-002",
+    "sender_name": "Arjun Kapoor",
+    "sender_email": "arjun.kapoor@vendor-partner.example",
+    "subject": "Duplicate PO invoice PAY-90211 payment reversal needed",
+    "body": "Hello Finance Desk, we noticed our monthly vendor invoice PAY-90211 was billed twice under account ACC-2040. Please process a refund / payment reversal.",
+    "hours_ago": 7.5
+  },
+  {
+    "message_id": "corp-demo-003",
+    "sender_name": "Arjun Kapoor",
+    "sender_email": "arjun.kapoor@vendor-partner.example",
+    "subject": "Re: Duplicate PO invoice PAY-90211 payment reversal needed",
+    "body": "Following up on invoice PAY-90211 and ACC-2040 — we have not received confirmation on the duplicate charge reversal.",
+    "hours_ago": 2.5
+  },
+  {
+    "message_id": "corp-demo-004",
+    "sender_name": "Sonia Gupta",
+    "sender_email": "sonia.gupta@enterprise-staff.example",
+    "subject": "Vendor onboarding NDA and townhall meeting room query",
+    "body": "Could you clarify the updated NDA submission steps for new vendors and how to reserve the main townhall room? Phone: +91 98450 33110.",
+    "hours_ago": 15.0,
+    "sample_resolved_hours_after": 4.0
+  },
+  {
+    "message_id": "corp-demo-005",
+    "sender_name": "Rahul Bhat",
+    "sender_email": "rahul.bhat@enterprise-staff.example",
+    "subject": "Conference room AV system not working in Boardroom B",
+    "body": "The projector and conference room AV system show blank screen errors before our 4 PM client review.",
+    "hours_ago": 4.0
+  },
+  {
+    "message_id": "corp-demo-006",
+    "sender_name": "Promo Bot",
+    "sender_email": "offers@crypto-blast.example",
+    "subject": "Crypto giveaway — urgent wire transfer prize!",
+    "body": "Congratulations you have won! Claim your prize at http://tinyurl.com/corp-scam.",
+    "hours_ago": 10.0
+  }
+]

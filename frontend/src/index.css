@@ -3,23 +3,28 @@
 @tailwind utilities;
 
 :root {
-  --mp-navy-950: #081022;
-  --mp-navy-900: #0f172a;
-  --mp-navy-800: #17233d;
-  --mp-canvas: #f5f7fa;
-  --mp-surface: #ffffff;
-  --mp-surface-muted: #eef2f6;
-  --mp-ink: #0f172a;
-  --mp-ink-muted: #475569;
-  --mp-accent-cyan: #06b6d4;
-  --mp-accent-teal: #0d9488;
-  --mp-border: #e2e8f0;
+  color-scheme: dark;
+  --me-midnight: #030916;
+  --me-deep-navy: #07152B;
+  --me-navy: #0D2342;
+  --me-royal: #1265D8;
+  --me-electric: #168BFF;
+  --me-neon: #32B5FF;
+  --me-ice: #8BCBFF;
+  --me-white: #F4F8FF;
+  --me-muted: #94A9C4;
+  --me-border: rgba(50, 181, 255, 0.18);
 }
 
 @layer base {
   body {
-    background-color: var(--mp-canvas);
-    color: var(--mp-ink);
+    background-color: var(--me-midnight);
+    background-image:
+      radial-gradient(ellipse 65% 45% at 12% 4%, rgba(18, 101, 216, 0.24) 0%, transparent 68%),
+      radial-gradient(ellipse 55% 40% at 85% 6%, rgba(22, 139, 255, 0.16) 0%, transparent 65%),
+      radial-gradient(ellipse 70% 50% at 50% 100%, rgba(13, 35, 66, 0.45) 0%, transparent 70%);
+    background-attachment: fixed;
+    color: var(--me-white);
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
       Roboto, sans-serif;
   }
@@ -27,10 +32,70 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  select option {
+    background-color: #07152B;
+    color: #F4F8FF;
+  }
 }
 
-/* Smooth focus visibility for keyboard accessibility */
+/* Midnight Electric Command Centre glass surfaces & controlled glow */
+.me-card {
+  background: linear-gradient(160deg, rgba(13, 35, 66, 0.88) 0%, rgba(7, 21, 43, 0.94) 100%);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(50, 181, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(139, 203, 255, 0.12),
+    0 12px 32px rgba(3, 9, 22, 0.65);
+}
+
+.me-card-interactive {
+  background: linear-gradient(160deg, rgba(13, 35, 66, 0.88) 0%, rgba(7, 21, 43, 0.94) 100%);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(50, 181, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(139, 203, 255, 0.12),
+    0 12px 32px rgba(3, 9, 22, 0.65);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.me-card-interactive:hover {
+  border-color: rgba(50, 181, 255, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(139, 203, 255, 0.2),
+    0 14px 36px rgba(22, 139, 255, 0.14);
+}
+
+.me-selected {
+  background: linear-gradient(135deg, rgba(18, 101, 216, 0.32) 0%, rgba(13, 35, 66, 0.95) 100%);
+  border: 1px solid rgba(50, 181, 255, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(139, 203, 255, 0.2),
+    0 0 22px rgba(22, 139, 255, 0.22);
+}
+
+.me-nav-active {
+  background: linear-gradient(90deg, rgba(18, 101, 216, 0.38) 0%, rgba(22, 139, 255, 0.14) 100%);
+  border: 1px solid rgba(50, 181, 255, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(139, 203, 255, 0.15),
+    0 0 18px rgba(22, 139, 255, 0.22);
+}
+
+.me-primary-glow {
+  box-shadow:
+    inset 0 1px 0 rgba(139, 203, 255, 0.22),
+    0 0 18px rgba(22, 139, 255, 0.3);
+}
+
+.me-primary-glow:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(139, 203, 255, 0.35),
+    0 0 24px rgba(50, 181, 255, 0.44);
+}
+
+/* Visible keyboard focus ring in neon/electric blue */
 *:focus-visible {
-  outline: 2px solid #06b6d4;
+  outline: 2px solid var(--me-neon);
   outline-offset: 2px;
 }
