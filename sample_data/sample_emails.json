@@ -1,0 +1,196 @@
+[
+  {
+    "message_id": "<mp-sample-01@example.com>",
+    "sender_name": "Aarav Mehta",
+    "sender_email": "aarav.mehta@fintechco.in",
+    "subject": "Production down: checkout API returning 500 error",
+    "body": "Our production environment is down and the checkout service is completely unavailable with 500 error responses for all users. Urgent security and outage escalation needed immediately for ACC-10421.",
+    "hours_ago": 5.5
+  },
+  {
+    "message_id": "<mp-sample-02@example.com>",
+    "sender_name": "Neha Kapoor",
+    "sender_email": "neha.kapoor@retailhub.in",
+    "subject": "App crashing during login",
+    "body": "The web application is crashing right after 2FA login failure on account ACC-20811. Production down warning for our branch release.",
+    "hours_ago": 3.4
+  },
+  {
+    "message_id": "<mp-sample-03@example.com>",
+    "sender_name": "Rohan Sharma",
+    "sender_email": "rohan.sharma@shopper.in",
+    "subject": "Charged twice for order ORD-45012",
+    "body": "I was charged twice on my card for order ORD-45012. This is a serious payment problem — please review and issue a refund as soon as possible. Phone: +91 98201 44510.",
+    "hours_ago": 2.0
+  },
+  {
+    "message_id": "<mp-sample-04@example.com>",
+    "sender_name": "Rohan Sharma",
+    "sender_email": "rohan.sharma@shopper.in",
+    "subject": "Re: Charged twice for order ORD-45012",
+    "body": "I am following up on order ORD-45012. My refund has still not arrived and I am still waiting for an update.",
+    "hours_ago": 0.5
+  },
+  {
+    "message_id": "<mp-sample-05@example.com>",
+    "sender_name": "Priya Nair",
+    "sender_email": "priya.nair@cloudops.io",
+    "subject": "Charged twice for order ORD-45012",
+    "body": "Hello, I noticed a duplicate charge on my invoice ORD-45012 (account ACC-99301) and would like a refund.",
+    "hours_ago": 1.8
+  },
+  {
+    "message_id": "<mp-sample-06@example.com>",
+    "sender_name": "Vikram Joshi",
+    "sender_email": "vikram.joshi@designlab.in",
+    "subject": "CSV export glitch in reports tab",
+    "body": "The weekly CSV export throws a glitch when filtering more than 500 rows on account ACC-30112. Not urgent, just a technical issue to fix.",
+    "hours_ago": 6.0
+  },
+  {
+    "message_id": "<mp-sample-07@example.com>",
+    "sender_name": "Vikram Joshi",
+    "sender_email": "vikram.joshi@designlab.in",
+    "subject": "Follow up on reports export error",
+    "body": "Any news on the CSV export technical issue for account ACC-30112? It still fails with a timeout today.",
+    "hours_ago": 1.2
+  },
+  {
+    "message_id": "<mp-sample-08@example.com>",
+    "sender_name": "Ananya Iyer",
+    "sender_email": "ananya.iyer@edutech.org",
+    "subject": "How to add team seats and pricing inquiry",
+    "body": "Thank you for the smooth onboarding! Could you explain how to upgrade our workspace and share pricing details for 20 seats on ACCOUNT-77410?",
+    "hours_ago": 4.0
+  },
+  {
+    "message_id": "<mp-sample-09@example.com>",
+    "sender_name": "Promo Bot",
+    "sender_email": "offers@lucky-deals-now.xyz",
+    "subject": "Congratulations! Claim your prize and 100% free gift card",
+    "body": "Limited time offer! You have won an exclusive discount deal. Verify your password immediately at http://bit.ly/claim-now-free",
+    "hours_ago": 3.0
+  },
+  {
+    "message_id": "<mp-sample-10@example.com>",
+    "sender_name": "Meera Kulkarni",
+    "sender_email": "meera.kulkarni@craftstore.in",
+    "subject": "Cancel subscription and refund request",
+    "body": "Please cancel my subscription for ORDER-78120 and check refund eligibility. Thanks for your help.",
+    "hours_ago": 26.0
+  },
+  {
+    "message_id": "<mp-sample-11@example.com>",
+    "sender_name": "Kabir Malhotra",
+    "sender_email": "kabir.m@logisticspro.in",
+    "subject": "Cannot log in — SSO broken for our branch",
+    "body": "Our entire branch is unable to sign in due to a login failure on account ACC-61209. Please help urgently.",
+    "hours_ago": 7.0
+  },
+  {
+    "message_id": "<mp-sample-12@example.com>",
+    "sender_name": "Sanya Verma",
+    "sender_email": "sanya.verma@mediahub.in",
+    "subject": "Refund not received for cancelled order ORD-66201",
+    "body": "I cancelled order ORD-66201 last week and want my money back. Please check the payment reversal status.",
+    "hours_ago": 22.0
+  },
+  {
+    "message_id": "<mp-sample-13@example.com>",
+    "sender_name": "Devansh Gupta",
+    "sender_email": "devansh@saasmetrics.io",
+    "subject": "Feature suggestion: weekly SLA digest",
+    "body": "Love the dashboard! Just a feature suggestion: could we export a weekly SLA compliance summary? No rush.",
+    "hours_ago": 10.0
+  },
+  {
+    "message_id": "<mp-sample-14@example.com>",
+    "sender_name": "Ritu Sen",
+    "sender_email": "ritu.sen@finserve.in",
+    "subject": "Urgent security issue: unauthorized access alert",
+    "body": "We detected an urgent security issue with unauthorized access attempts on account ACCOUNT-88400. System access needs immediate review.",
+    "hours_ago": 0.4
+  },
+  {
+    "message_id": "<mp-sample-15@example.com>",
+    "sender_name": "SEO Agency",
+    "sender_email": "growth@backlink-blast.top",
+    "subject": "Buy followers and guaranteed ROI SEO backlinks",
+    "body": "Act now! Earn $5,000 daily with unsolicited promotional traffic and SEO backlinks. Click http://tinyurl.com/seo-blast",
+    "hours_ago": 8.0
+  },
+  {
+    "message_id": "<mp-sample-16@example.com>",
+    "sender_name": "Rohan Sharma",
+    "sender_email": "rohan.sharma@shopper.in",
+    "subject": "Charged twice for order ORD-45012",
+    "body": "I was charged twice on my card for order ORD-45012. This is a serious payment problem — please review and issue a refund as soon as possible. Phone: +91 98201 44510.",
+    "hours_ago": 0.3
+  },
+  {
+    "message_id": "<mp-sample-17@example.com>",
+    "sender_name": "Tanya Bose",
+    "sender_email": "tanya.bose@healthsync.in",
+    "subject": "Checkout page not working on Safari",
+    "body": "Several customers reported the checkout page won't load on Safari and shows a blank screen. Please investigate.",
+    "hours_ago": 1.5
+  },
+  {
+    "message_id": "<mp-sample-18@example.com>",
+    "sender_name": "Tanya Bose",
+    "sender_email": "tanya.bose@healthsync.in",
+    "subject": "Re: Checkout page not working on Safari",
+    "body": "Following up — we now have multiple complaints from customers unable to complete checkout.",
+    "hours_ago": 0.2
+  },
+  {
+    "message_id": "<mp-sample-19@example.com>",
+    "sender_name": "Ishaan Roy",
+    "sender_email": "ishaan.roy@freshmart.in",
+    "subject": "Checkout page blank screen on Safari",
+    "body": "Our shoppers on Safari also see a blank screen at checkout and the page won't load. Please check this technical issue.",
+    "hours_ago": 1.1
+  },
+  {
+    "message_id": "<mp-sample-20@example.com>",
+    "sender_name": "Karan Arora",
+    "sender_email": "karan.arora@shopkart.in",
+    "subject": "Account question: updating billing email",
+    "body": "Hi team, how do I update the billing email on account ACC-51902? Could you share documentation?",
+    "hours_ago": 49.0
+  },
+  {
+    "message_id": "<mp-sample-21@example.com>",
+    "sender_name": "Pooja Desai",
+    "sender_email": "pooja.desai@d2cbrand.in",
+    "subject": "Payment reversal needed for ORD-90114",
+    "body": "Order ORD-90114 failed at checkout yet the amount was debited. Requesting a payment reversal and refund. Reach me at (555) 234-5678.",
+    "hours_ago": 5.0
+  },
+  {
+    "message_id": "<mp-sample-22@example.com>",
+    "sender_name": "Arjun Menon",
+    "sender_email": "arjun.menon@enterprise.in",
+    "subject": "API timeout on webhook delivery",
+    "body": "We are seeing repeated failures and API error timed out responses on webhook delivery for ACC-33219.",
+    "hours_ago": 7.5
+  },
+  {
+    "message_id": "<mp-sample-23@example.com>",
+    "sender_name": "Sneha Rao",
+    "sender_email": "sneha.rao@studio.in",
+    "subject": "Inquiry about invoice PDF format",
+    "body": "Could you clarify whether invoice PDFs include GST numbers by default? Thanks!",
+    "hours_ago": 6.0,
+    "sample_resolved_hours_after": 1.5
+  },
+  {
+    "message_id": "<mp-sample-24@example.com>",
+    "sender_name": "Kavya Nair",
+    "sender_email": "kavya.nair@cloudretail.in",
+    "subject": "Resolved test: password reset link expired",
+    "body": "Could you assist with resetting my password for ACCOUNT-40900? Thank you for the quick help!",
+    "hours_ago": 12.0,
+    "sample_resolved_hours_after": 2.0
+  }
+]

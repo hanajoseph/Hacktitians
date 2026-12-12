@@ -1,11 +1,20 @@
-"""FastAPI entry point for the MailPilot backend (TASK-01 foundation)."""
+"""FastAPI entry point for the MailPilot backend."""
 
+from contextlib import asynccontextmanager
 from datetime import datetime
 import os
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.database import get_db, init_db
+from app.routes.analytics import router as analytics_router
+from app.routes.emails import router as emails_router
+from app.routes.settings import router as settings_router
+from app.routes.tickets import router as tickets_router
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -16,10 +25,18 @@ def get_cors_origins() -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize SQLite tables and default policy rows on startup."""
+    init_db()
+    yield
+
+
 app = FastAPI(
     title="MailPilot API",
     description="Smart Email Triage & Action Board backend API",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -30,14 +47,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(emails_router)
+app.include_router(tickets_router)
+app.include_router(settings_router)
+app.include_router(analytics_router)
+
 
 @app.get("/api/health", tags=["Health"])
-def health_check() -> dict[str, str]:
-    """Return service health status and current Asia/Kolkata timestamp."""
+def health_check(db: Session = Depends(get_db)) -> dict[str, str]:
+    """Return service health, database connectivity, and current Asia/Kolkata timestamp."""
+    db.execute(text("SELECT 1"))
     return {
         "status": "ok",
         "service": "MailPilot API",
         "version": "0.1.0",
+        "database": "ok",
         "timezone": "Asia/Kolkata",
         "timestamp": datetime.now(IST).isoformat(),
     }

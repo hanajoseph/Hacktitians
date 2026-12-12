@@ -1,0 +1,8 @@
+message_id,sender_name,sender_email,subject,body,received_at
+<csv-01@example.com>,Maya Pillai,maya.pillai@example.com,Production down: billing webhook 500 error,Our production down incident is blocking all users with 500 error responses on ACC-11223.,
+<csv-02@example.com>,Nikhil Jain,nikhil.jain@example.com,Refund request for ORD-33100,I was charged twice for order ORD-33100. Please review and process a refund.,
+<csv-03@example.com>,Nikhil Jain,nikhil.jain@example.com,Re: Refund request for ORD-33100,Following up on ORD-33100 — my refund has still not arrived.,
+<csv-04@example.com>,Nikhil Jain,nikhil.jain@example.com,Refund request for ORD-33100,I was charged twice for order ORD-33100. Please review and process a refund.,
+<csv-05@example.com>,Aditi Rao,aditi.rao@example.com,Refund request for ORD-33100,Hello I also noticed a duplicate charge on ORD-33100 and need a refund.,
+<csv-06@example.com>,Farhan Ali,farhan.ali@example.com,How to export ticket audit logs,Could you explain how to export audit logs for account ACC-44880?,
+<csv-07@example.com>,Promo Blast,blast@offers.top,Congratulations! Claim your prize now,Limited time offer! Click http://bit.ly/free-prize to verify your password immediately.,
