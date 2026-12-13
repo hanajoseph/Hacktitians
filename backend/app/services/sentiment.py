@@ -15,17 +15,17 @@ NEGATION_PREFIX_RE = re.compile(
 )
 
 CRITICAL_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\b(?:production\s+down|system\s+(?:is\s+)?(?:completely\s+)?unavailable|outage|major\s+outage)\b", re.I), "critical:production_outage"),
+    (re.compile(r"\b(?:production\s+down|production\s+server\s+(?:is\s+)?(?:currently\s+)?unavailable|cluster\s+is\s+(?:currently\s+)?unavailable|system\s+(?:is\s+)?(?:completely\s+)?unavailable|outage|major\s+outage)\b", re.I), "critical:production_outage"),
     (re.compile(r"\b(?:urgent\s+security\s+issue|security\s+breach|data\s+leak|unauthorized\s+access|account\s+compromised|fraudulent\s+charge)\b", re.I), "critical:security_incident"),
     (re.compile(r"\b(?:cannot\s+access\s+essential|all\s+users\s+blocked|checkout\s+(?:completely\s+)?down|total\s+failure)\b", re.I), "critical:service_blocked"),
     (re.compile(r"\b(?:application\s+crashing|app\s+crashing\s+for\s+everyone|500\s+error\s+across)\b", re.I), "critical:system_crash"),
 ]
 
 HIGH_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\b(?:charged\s+twice|double\s+charge|duplicate\s+charge|serious\s+payment|payment\s+failed|arrived\s+damaged)\b", re.I), "high:payment_or_damage_issue"),
-    (re.compile(r"\b(?:repeated\s+failures|multiple\s+complaints|still\s+not\s+working|keeps?\s+crashing)\b", re.I), "high:repeated_failure"),
-    (re.compile(r"\b(?:urgent\s+refund|urgent|asap|immediately|critical\s+deadline|blocked)\b", re.I), "high:urgent_request"),
-    (re.compile(r"\b(?:login\s+failure|cannot\s+log\s*in|can'?t\s+log\s*in|locked\s+out)\b", re.I), "high:access_failure"),
+    (re.compile(r"\b(?:charged\s+twice|double\s+charge|duplicate\s+charge|serious\s+payment|payment\s+failed|arrived\s+damaged|received\s+damaged|has\s+not\s+arrived|significantly\s+delayed|did\s+not\s+match\s+the\s+product)\b", re.I), "high:payment_or_damage_issue"),
+    (re.compile(r"\b(?:repeated\s+failures|multiple\s+complaints|still\s+not\s+working|keeps?\s+crashing|api\s+integration\s+(?:is\s+)?(?:failing|failure)|integration\s+failure|500\s+errors?)\b", re.I), "high:repeated_failure"),
+    (re.compile(r"\b(?:urgent\s+refund|urgent|asap|immediately|critical\s+deadline|blocked|required\s+by\s+tomorrow|release\s+deadline|deployment\s+approval\s+required)\b", re.I), "high:urgent_request"),
+    (re.compile(r"\b(?:login\s+failure|cannot\s+log\s*in|can'?t\s+log\s*in|locked\s+out|suspicious\s+login|brute[- ]?force|authentication\s+failures?|high\s+priority)\b", re.I), "high:access_failure"),
 ]
 
 LOW_PATTERNS: list[tuple[re.Pattern[str], str]] = [
@@ -51,8 +51,8 @@ POSITIVE_PATTERNS: list[tuple[re.Pattern[str], float, str]] = [
 
 INDUSTRY_RISK_PATTERNS: dict[str, list[tuple[re.Pattern[str], str, str]]] = {
     "healthcare": [
-        (re.compile(r"\b(?:emergency\s+appointment|patient\s+safety|critical\s+lab|missing\s+report)\b", re.I), "critical", "industry_risk:healthcare_clinical"),
-        (re.compile(r"\b(?:patient\s+portal\s+(?:down|error)|telehealth\s+broken|insurance\s+denied)\b", re.I), "high", "industry_risk:healthcare_access"),
+        (re.compile(r"\b(?:emergency\s+appointment|medical\s+emergency|immediate\s+(?:medical\s+)?(?:assistance|emergency)|patient\s+safety|critical\s+lab|missing\s+report)\b", re.I), "critical", "industry_risk:healthcare_clinical"),
+        (re.compile(r"\b(?:patient\s+portal\s+(?:down|error)|telehealth\s+broken|insurance\s+denied|incorrect\s+patient\s+report|serious\s+discrepancy)\b", re.I), "high", "industry_risk:healthcare_access"),
     ],
     "ecommerce": [
         (re.compile(r"\b(?:checkout\s+down|payment\s+gateway\s+down)\b", re.I), "critical", "industry_risk:ecommerce_checkout"),
@@ -129,7 +129,13 @@ def compute_email_flags(
     elif urgency == "high":
         flags.add("urgent")
         flags.add("important")
-    elif email_category in ("financial_security", "healthcare", "professional_work"):
+    elif email_category == "financial_security" or (
+        urgency == "medium"
+        and (
+            email_category in ("healthcare", "professional_work", "shopping")
+            or support_category in ("bug_report", "refund_request")
+        )
+    ):
         flags.add("important")
 
     return sorted(flags)
@@ -241,10 +247,22 @@ def analyze_urgency_and_sentiment(
         score = 18.0
         factors.append({"factor": "Informational or non-urgent cue detected", "impact": "+0"})
     elif (category == "general_inquiry" or email_category in ("personal", "promotional", "notifications")) and sentiment != "negative":
-        urgency = "low"
-        urgency_tags.append("low:routine_inquiry")
-        score = 20.0
-        factors.append({"factor": "Routine correspondence without risk escalation", "impact": "+0"})
+        if (
+            email_category in ("healthcare", "shopping", "professional_work", "financial_security")
+            and not re.search(
+                r"\b(weekly\b.*\bprogress\s+report|product\s+availability|in\s+stock|promotional|discount)\b",
+                text,
+            )
+        ):
+            urgency = "medium"
+            urgency_tags.append(f"medium:actionable_{email_category}")
+            score = 45.0
+            factors.append({"factor": f"Actionable {email_category.replace('_', ' ')} request requiring review", "impact": "+25"})
+        else:
+            urgency = "low"
+            urgency_tags.append("low:routine_inquiry")
+            score = 20.0
+            factors.append({"factor": "Routine correspondence without risk escalation", "impact": "+0"})
     else:
         urgency = "medium"
         urgency_tags.append(f"medium:standard_{category}")

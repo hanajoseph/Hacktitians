@@ -11,7 +11,7 @@ from app.schemas import (
     SettingsItemResponse,
     SettingsUpdateRequest,
 )
-from app.services.auth import get_current_context, require_roles
+from app.services.auth import get_current_context, require_workspace_owner_or_admin
 from app.services.industry_profiles import (
     get_industry_profile,
     get_sla_defaults_for_industry,
@@ -76,7 +76,7 @@ def get_settings(
 @router.put("", response_model=list[SettingsItemResponse])
 def update_settings(
     payload: SettingsUpdateRequest,
-    ctx: tuple[User, UserSession, Organization] = Depends(require_roles("administrator")),
+    ctx: tuple[User, UserSession, Organization] = Depends(require_workspace_owner_or_admin),
     db: Session = Depends(get_db),
 ) -> list[SettingsItemResponse]:
     """Update SLA hours, warning minutes, similarity threshold, and auto-escalation (Admin only)."""
@@ -130,7 +130,7 @@ def get_industry_profiles(
 @router.post("/apply-industry")
 def apply_industry_profile(
     payload: ApplyIndustryRequest,
-    ctx: tuple[User, UserSession, Organization] = Depends(require_roles("administrator")),
+    ctx: tuple[User, UserSession, Organization] = Depends(require_workspace_owner_or_admin),
     db: Session = Depends(get_db),
 ) -> dict:
     """Switch active organization industry and optionally reset SLA rows to its defaults."""
@@ -162,7 +162,7 @@ def apply_industry_profile(
 @router.put("/custom-config")
 def update_custom_config(
     payload: CustomConfigPayload,
-    ctx: tuple[User, UserSession, Organization] = Depends(require_roles("administrator")),
+    ctx: tuple[User, UserSession, Organization] = Depends(require_workspace_owner_or_admin),
     db: Session = Depends(get_db),
 ) -> dict:
     """Save custom category rules, priority keywords, and routing rules (Admin only)."""

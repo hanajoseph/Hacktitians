@@ -17,33 +17,6 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { fetchDemoAccounts } from "../services/api";
 
-const DEMO_PASSWORDS = {
-  administrator: "Admin@123",
-  manager: "Manager@123",
-  support_agent: "Agent@123",
-};
-
-const FALLBACK_DEMO_ACCOUNTS = [
-  {
-    role: "administrator",
-    label: "Workspace Admin",
-    email: "admin@mailpilot.demo",
-    description: "Full access: settings, team, org switcher, and ticket operations.",
-  },
-  {
-    role: "manager",
-    label: "Operations Manager",
-    email: "manager@mailpilot.demo",
-    description: "Manage assignments, monitor escalations, and review analytics.",
-  },
-  {
-    role: "support_agent",
-    label: "Support Agent",
-    email: "agent@mailpilot.demo",
-    description: "Process inbox, draft replies, update status, and resolve tickets.",
-  },
-];
-
 const INDUSTRY_OPTIONS = [
   { value: "personal", label: "Personal" },
   { value: "corporate", label: "Industrial / Corporate" },
@@ -61,14 +34,14 @@ const TIMEZONE_OPTIONS = [
 ];
 
 export default function Login() {
-  const { isAuthenticated, loading, login, register } = useAuth();
+  const { isAuthenticated, loading, user, login, register } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = location.state?.from || "/";
 
   const [mode, setMode] = useState("login");
-  const [demoAccounts, setDemoAccounts] = useState(FALLBACK_DEMO_ACCOUNTS);
+  const [demoAccounts, setDemoAccounts] = useState([]);
   const [showPassword, setShowPassword] = useState(false);
   const [showHelpNote, setShowHelpNote] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -84,6 +57,7 @@ export default function Login() {
     full_name: "",
     email: "",
     password: "",
+    confirm_password: "",
     industry: "personal",
     timezone: "Asia/Kolkata",
   });
@@ -105,7 +79,8 @@ export default function Login() {
   }, []);
 
   if (!loading && isAuthenticated) {
-    return <Navigate to={redirectTo} replace />;
+    const defaultDest = user?.role === "administrator" ? "/admin" : "/";
+    return <Navigate to={redirectTo === "/" ? defaultDest : redirectTo} replace />;
   }
 
   async function handleLoginSubmit(e) {
@@ -123,12 +98,18 @@ export default function Login() {
 
     setSubmitting(true);
     try {
-      await login({
+      const res = await login({
         email,
         password: loginForm.password,
         remember_me: loginForm.remember_me,
       });
-      navigate(redirectTo, { replace: true });
+      const dest =
+        res?.user?.role === "administrator"
+          ? "/admin"
+          : redirectTo.startsWith("/admin")
+          ? "/"
+          : redirectTo;
+      navigate(dest, { replace: true });
     } catch (err) {
       setError(err.message || "Unable to sign in. Please check your credentials.");
     } finally {
@@ -136,19 +117,13 @@ export default function Login() {
     }
   }
 
-  async function handleDemoSignIn(account) {
+  function handlePrefillDemoEmail(account) {
     setError("");
-    const password = DEMO_PASSWORDS[account.role] || "";
-    setLoginForm({ email: account.email, password, remember_me: true });
-    setSubmitting(true);
-    try {
-      await login({ email: account.email, password, remember_me: true });
-      navigate(redirectTo, { replace: true });
-    } catch (err) {
-      setError(err.message || "Demo sign-in failed.");
-    } finally {
-      setSubmitting(false);
-    }
+    setLoginForm((prev) => ({
+      ...prev,
+      email: account.email,
+      password: "",
+    }));
   }
 
   async function handleRegisterSubmit(e) {
@@ -166,6 +141,10 @@ export default function Login() {
       setError("Password must be at least 6 characters.");
       return;
     }
+    if (registerForm.password !== registerForm.confirm_password) {
+      setError("Password and confirm password do not match.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -173,6 +152,7 @@ export default function Login() {
         full_name: registerForm.full_name.trim(),
         email: registerForm.email.trim().toLowerCase(),
         password: registerForm.password,
+        confirm_password: registerForm.confirm_password,
         industry: registerForm.industry,
         timezone: registerForm.timezone,
         remember_me: true,
@@ -320,7 +300,7 @@ export default function Login() {
                       onChange={(e) =>
                         setLoginForm((prev) => ({ ...prev, email: e.target.value }))
                       }
-                      placeholder="admin@mailpilot.demo"
+                      placeholder="you@company.com"
                       className="w-full rounded-xl border border-line bg-canvas pl-10 pr-4 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus:outline-none focus:border-forest"
                       required
                     />
@@ -497,40 +477,65 @@ export default function Login() {
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="reg-password"
-                    className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
-                  >
-                    Password
-                  </label>
-                  <div className="relative">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="reg-password"
+                      className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
+                    >
+                      Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="reg-password"
+                        type={showPassword ? "text" : "password"}
+                        value={registerForm.password}
+                        onChange={(e) =>
+                          setRegisterForm((prev) => ({
+                            ...prev,
+                            password: e.target.value,
+                          }))
+                        }
+                        placeholder="Min 6 characters"
+                        className="w-full rounded-xl border border-line bg-canvas pl-3.5 pr-10 py-2 text-sm text-ink focus:outline-none focus:border-forest"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink p-1"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="reg-confirm-password"
+                      className="block text-xs font-medium uppercase tracking-wide text-ink-muted mb-1"
+                    >
+                      Confirm Password
+                    </label>
                     <input
-                      id="reg-password"
+                      id="reg-confirm-password"
                       type={showPassword ? "text" : "password"}
-                      value={registerForm.password}
+                      value={registerForm.confirm_password}
                       onChange={(e) =>
                         setRegisterForm((prev) => ({
                           ...prev,
-                          password: e.target.value,
+                          confirm_password: e.target.value,
                         }))
                       }
-                      placeholder="Password (min 6 chars)"
-                      className="w-full rounded-xl border border-line bg-canvas pl-3.5 pr-10 py-2 text-sm text-ink focus:outline-none focus:border-forest"
+                      placeholder="Re-enter password"
+                      className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2 text-sm text-ink focus:outline-none focus:border-forest"
                       required
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink p-1"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
                   </div>
                 </div>
 
@@ -548,20 +553,20 @@ export default function Login() {
             )}
           </div>
 
-          {/* Demo accounts bar for fast hackathon & role testing */}
-          {mode === "login" && (
+          {/* Industry Demo Directory (passwords stored securely on local backend only, never in frontend JS) */}
+          {mode === "login" && demoAccounts.length > 0 && (
             <div className="me-card rounded-2xl p-5">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
                   <h2 className="text-sm font-semibold text-ink">
-                    Quick Demo Workspace Logins
+                    Demo Workspace Accounts
                   </h2>
                   <p className="text-xs text-ink-muted">
-                    One-click sign in with pre-seeded roles for MailPilot Demo Ops.
+                    Click an industry workspace below to prefill its email, then enter its local demo password.
                   </p>
                 </div>
                 <span className="rounded-full bg-sage border border-[#20B8C0]/35 px-2.5 py-0.5 text-[11px] font-medium text-ice">
-                  Demo Ready
+                  4 Workspaces
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-2">
@@ -570,16 +575,16 @@ export default function Login() {
                     key={acc.email}
                     type="button"
                     disabled={submitting}
-                    onClick={() => handleDemoSignIn(acc)}
+                    onClick={() => handlePrefillDemoEmail(acc)}
                     className="w-full text-left rounded-xl border border-line bg-canvas hover:border-[#20B8C0]/60 hover:bg-sage/60 px-3.5 py-2.5 transition-all flex items-center justify-between gap-3 disabled:opacity-60"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-semibold text-ink">
                           {acc.label}
                         </span>
                         <span className="text-[11px] font-mono text-ink-muted">
-                          {acc.email} / {DEMO_PASSWORDS[acc.role]}
+                          {acc.email}
                         </span>
                       </div>
                       <p className="text-xs text-ink-muted mt-0.5 truncate">
@@ -587,7 +592,7 @@ export default function Login() {
                       </p>
                     </div>
                     <span className="text-xs font-semibold text-ice shrink-0">
-                      Sign in
+                      Use email
                     </span>
                   </button>
                 ))}

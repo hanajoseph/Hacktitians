@@ -5,7 +5,7 @@ import re
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 IST = ZoneInfo("Asia/Kolkata")
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -183,6 +183,7 @@ class UserResponse(BaseModel):
     industry: str = "ecommerce"
     preferences: dict | None = None
     is_active: bool
+    last_login_at: datetime | None = None
     created_at: datetime
 
 
@@ -192,6 +193,7 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=200)
     email: str = Field(..., min_length=3, max_length=255)
     password: str = Field(..., min_length=6, max_length=128)
+    confirm_password: str | None = Field(default=None, min_length=6, max_length=128)
     industry: IndustryType = "personal"
     timezone: str = Field(default="Asia/Kolkata", min_length=2, max_length=64)
     workspace_name: str | None = Field(default=None, max_length=200)
@@ -204,6 +206,28 @@ class RegisterRequest(BaseModel):
         if not EMAIL_REGEX.match(cleaned):
             raise ValueError("Please provide a valid email address.")
         return cleaned
+
+    @model_validator(mode="after")
+    def _validate_passwords_match(self) -> "RegisterRequest":
+        if self.confirm_password is not None and self.confirm_password != self.password:
+            raise ValueError("Passwords do not match.")
+        return self
+
+
+class ChangePasswordRequest(BaseModel):
+    """Authenticated user password update request."""
+
+    current_password: str = Field(..., min_length=1, max_length=255)
+    new_password: str = Field(..., min_length=6, max_length=128)
+    confirm_new_password: str = Field(..., min_length=6, max_length=128)
+
+    @model_validator(mode="after")
+    def _validate_new_passwords(self) -> "ChangePasswordRequest":
+        if self.new_password != self.confirm_new_password:
+            raise ValueError("New password and confirmation do not match.")
+        if self.new_password == self.current_password:
+            raise ValueError("New password must be different from your current password.")
+        return self
 
 
 class UserPreferencesUpdateRequest(BaseModel):
@@ -733,4 +757,70 @@ class IncidentStatusUpdateRequest(BaseModel):
     """Human confirmation, resolution, or rejection of a suspected incident."""
 
     status: IncidentStatus
+    reason: str | None = Field(default=None, max_length=500)
+
+
+FeedbackCategory = Literal[
+    "User Experience",
+    "Design and Interface",
+    "Email Management",
+    "AI Classification",
+    "Customer Support",
+    "Performance",
+    "Bug Report",
+    "Feature Request",
+    "Other",
+]
+FeedbackStatus = Literal["pending", "reviewed", "resolved"]
+
+
+class FeedbackCreateRequest(BaseModel):
+    """Customer review & feedback submitted by an authenticated user."""
+
+    rating: int = Field(..., ge=1, le=5)
+    category: FeedbackCategory = "User Experience"
+    title: str = Field(..., min_length=3, max_length=200)
+    message: str = Field(..., min_length=5, max_length=5000)
+    suggestions: str | None = Field(default=None, max_length=3000)
+
+    @field_validator("title", "message")
+    @classmethod
+    def _non_blank_feedback_fields(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be blank.")
+        return cleaned
+
+
+class FeedbackResponse(BaseModel):
+    """Serialized customer feedback review."""
+
+    id: int
+    user_id: int
+    user_name: str
+    user_email: str
+    rating: int
+    category: str
+    title: str
+    message: str
+    suggestions: str | None = None
+    status: str
+    admin_note: str | None = None
+    created_at: str
+    created_at_ist: str
+    resolved_at: str | None = None
+    resolved_at_ist: str | None = None
+
+
+class AdminFeedbackUpdateRequest(BaseModel):
+    """Administrator update to review status and internal note."""
+
+    status: FeedbackStatus
+    admin_note: str | None = Field(default=None, max_length=2000)
+
+
+class AdminUserStatusUpdateRequest(BaseModel):
+    """Administrator activation or deactivation of a user account."""
+
+    is_active: bool
     reason: str | None = Field(default=None, max_length=500)

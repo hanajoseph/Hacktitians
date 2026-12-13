@@ -25,14 +25,22 @@ const ROUTE_LABELS = {
   "/tickets": "Tickets",
   "/incidents": "Incident Radar",
   "/analytics": "Analytics",
-  "/team": "Team",
+  "/feedback": "Send Feedback",
+  "/team": "Account & Access",
   "/settings": "Settings",
+  "/admin": "Admin Dashboard",
+  "/admin/users": "User Management",
+  "/admin/analytics": "Platform Analytics",
+  "/admin/feedback": "Reviews & Feedback",
+  "/admin/system": "System Health & Logs",
+  "/admin/settings": "Admin Profile & Settings",
 };
 
 const ROLE_LABELS = {
   administrator: "Admin",
   manager: "Manager",
   support_agent: "Support Agent",
+  personal_user: "Personal User",
 };
 
 function formatWorkspaceDate(tz = "Asia/Kolkata") {
@@ -88,7 +96,13 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const isAdmin = user?.role === "administrator";
   useEffect(() => {
+    if (isAdmin) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
+    }
     const trimmed = query.trim();
     if (!trimmed) {
       setSearchResults(null);
@@ -127,6 +141,10 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
     e.preventDefault();
     setSearchOpen(false);
     const trimmed = query.trim();
+    if (isAdmin) {
+      navigate(trimmed ? `/admin/users?q=${encodeURIComponent(trimmed)}` : "/admin/users");
+      return;
+    }
     if (trimmed) {
       navigate(`/inbox?q=${encodeURIComponent(trimmed)}`);
     } else {
@@ -168,7 +186,11 @@ export function Topbar({ onMenuClick, apiStatus, onCheckHealth }) {
                   value={query}
                   onFocus={() => query.trim() && setSearchOpen(true)}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search emails, tickets, order IDs..."
+                  placeholder={
+                    isAdmin
+                      ? "Search registered users by name or email..."
+                      : "Search emails, tickets, order IDs..."
+                  }
                   className="w-full rounded-xl border border-white/15 bg-[#182740] pl-9 pr-14 py-1.5 text-sm text-[#F7F8FA] placeholder:text-slate-300 focus:bg-[#101B2D] focus:border-[#20B8C0] focus:outline-none transition-colors"
                 />
                 <kbd className="pointer-events-none hidden md:inline-flex items-center gap-0.5 rounded-md border border-white/15 bg-[#101B2D] px-1.5 py-0.5 text-[10px] font-medium text-slate-300 absolute right-2 top-1/2 -translate-y-1/2">

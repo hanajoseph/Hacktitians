@@ -64,7 +64,9 @@ export async function apiRequest(path, options = {}) {
     if (
       response.status === 401 &&
       !path.startsWith("/api/auth/login") &&
-      !path.startsWith("/api/auth/onboard")
+      !path.startsWith("/api/auth/register") &&
+      !path.startsWith("/api/auth/onboard") &&
+      !path.startsWith("/api/auth/change-password")
     ) {
       clearAuthToken();
       if (onUnauthorizedCallback) {
@@ -287,6 +289,13 @@ export function registerAccount(payload) {
   });
 }
 
+export function changePassword(payload) {
+  return apiRequest("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchUserPreferences() {
   return apiRequest("/api/auth/preferences");
 }
@@ -328,6 +337,59 @@ export function updateCurrentOrganization(payload) {
 
 export function fetchTeamUsers() {
   return apiRequest("/api/users");
+}
+
+export function fetchAdminOverview() {
+  return apiRequest("/api/admin/overview");
+}
+
+export function submitFeedback(payload) {
+  return apiRequest("/api/feedback", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchMyFeedback() {
+  return apiRequest("/api/feedback/mine");
+}
+
+export function fetchAdminDashboard(range = "all") {
+  return apiRequest(`/api/admin/dashboard${buildQuery({ range })}`);
+}
+
+export function fetchAdminUsers(params = {}) {
+  return apiRequest(`/api/admin/users${buildQuery(params)}`);
+}
+
+export function fetchAdminUserDetail(userId) {
+  return apiRequest(`/api/admin/users/${userId}`);
+}
+
+export function updateAdminUserStatus(userId, payload) {
+  return apiRequest(`/api/admin/users/${userId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchAdminFeedback(params = {}) {
+  return apiRequest(`/api/admin/feedback${buildQuery(params)}`);
+}
+
+export function updateAdminFeedback(feedbackId, payload) {
+  return apiRequest(`/api/admin/feedback/${feedbackId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchAdminAnalytics(range = "30d") {
+  return apiRequest(`/api/admin/analytics${buildQuery({ range })}`);
+}
+
+export function fetchAdminSystem() {
+  return apiRequest("/api/admin/system");
 }
 
 export function fetchGmailStatus() {

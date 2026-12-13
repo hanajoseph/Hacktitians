@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { useState } from "react";
 import {
   Activity,
@@ -7,15 +7,22 @@ import {
   Columns3,
   Inbox,
   LayoutDashboard,
+  LogOut,
   Mail,
+  MessageSquareHeart,
+  Server,
   Settings,
+  ShieldCheck,
+  Sparkles,
   Ticket,
+  UserCheck,
+  UserX,
   Users,
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
-const NAV_GROUPS = [
+const USER_NAV_GROUPS = [
   {
     heading: "Overview",
     items: [
@@ -32,19 +39,66 @@ const NAV_GROUPS = [
     ],
   },
   {
-    heading: "Analytics & System",
+    heading: "Analytics & Feedback",
     items: [
       { to: "/analytics", label: "Analytics", icon: BarChart3 },
+      { to: "/feedback", label: "Send Feedback", icon: MessageSquareHeart },
       { to: "/settings", label: "Settings", icon: Settings },
+    ],
+  },
+];
+
+const ADMIN_NAV_GROUPS = [
+  {
+    heading: "Platform Overview",
+    items: [
+      { to: "/admin", label: "Admin Dashboard", icon: LayoutDashboard, end: true },
+    ],
+  },
+  {
+    heading: "User Management",
+    items: [
+      { to: "/admin/users", label: "All Users", icon: Users, exactQuery: "" },
+      { to: "/admin/users?status=active", label: "Active Accounts", icon: UserCheck, exactQuery: "?status=active" },
+      { to: "/admin/users?status=inactive", label: "Inactive Accounts", icon: UserX, exactQuery: "?status=inactive" },
+    ],
+  },
+  {
+    heading: "Platform Analytics",
+    items: [
+      { to: "/admin/analytics", label: "Platform Analytics", icon: BarChart3 },
+    ],
+  },
+  {
+    heading: "Customer Experience",
+    items: [
+      { to: "/admin/feedback", label: "Reviews & Feedback", icon: MessageSquareHeart, exactQuery: "" },
+      { to: "/admin/feedback?category=Feature+Request", label: "Feature Requests", icon: Sparkles, exactQuery: "?category=Feature+Request" },
+    ],
+  },
+  {
+    heading: "System Management",
+    items: [
+      { to: "/admin/system", label: "System Health", icon: Server, exactQuery: "" },
+      { to: "/admin/system?tab=audit", label: "Audit & Error Logs", icon: ShieldCheck, exactQuery: "?tab=audit" },
+    ],
+  },
+  {
+    heading: "Administration",
+    items: [
+      { to: "/admin/settings", label: "Admin Profile & Settings", icon: Settings },
     ],
   },
 ];
 
 export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
   const statusOnline = apiStatus?.status === "ok";
-  const { user, organization, organizations, switchOrg } = useAuth();
+  const location = useLocation();
+  const { user, organization, organizations, switchOrg, logout } = useAuth();
   const [switching, setSwitching] = useState(false);
-  const canSwitchOrg = user?.role === "administrator" && organizations.length > 1;
+  const isPlatformAdmin = user?.role === "administrator" && !organization?.is_personal;
+  const navGroups = isPlatformAdmin ? ADMIN_NAV_GROUPS : USER_NAV_GROUPS;
+  const canSwitchOrg = !isPlatformAdmin && user?.role === "administrator" && organizations.length > 1;
 
   async function handleOrgChange(e) {
     const nextId = Number(e.target.value);
@@ -56,6 +110,14 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
     } finally {
       setSwitching(false);
     }
+  }
+
+  function isLinkActive(item, routerIsActive) {
+    if (item.exactQuery !== undefined) {
+      const basePath = item.to.split("?")[0];
+      return location.pathname === basePath && location.search === item.exactQuery;
+    }
+    return routerIsActive;
   }
 
   const navContent = (
@@ -70,7 +132,9 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
               <span>MailPilot</span>
               <span className="text-[11px] font-semibold text-[#20B8C0]">AI</span>
             </div>
-            <div className="text-[11px] font-medium text-slate-300">Operations Desk</div>
+            <div className="text-[11px] font-medium text-slate-300">
+              {isPlatformAdmin ? "Platform Administration" : "Personal Desk"}
+            </div>
           </div>
         </div>
         <button
@@ -83,65 +147,103 @@ export function Sidebar({ open, onClose, apiStatus, onOrgSwitched }) {
         </button>
       </div>
 
-      {/* Active Organization Workspace & Admin Switcher */}
+      {/* Active Scope Card */}
       <div className="px-4 pt-4">
         <div className="rounded-xl border border-white/10 bg-[#182740] px-3 py-2.5 space-y-1">
           <div className="flex items-center gap-2.5">
-            <Building2 className="h-4 w-4 text-[#20B8C0] shrink-0" />
+            {isPlatformAdmin ? (
+              <ShieldCheck className="h-4 w-4 text-[#20B8C0] shrink-0" />
+            ) : (
+              <Building2 className="h-4 w-4 text-[#20B8C0] shrink-0" />
+            )}
             <div className="min-w-0 flex-1">
-              {canSwitchOrg ? (
-                <select
-                  aria-label="Switch organization workspace"
-                  value={organization?.id || ""}
-                  disabled={switching}
-                  onChange={handleOrgChange}
-                  className="w-full rounded bg-[#101B2D] text-xs font-medium text-[#F7F8FA] border border-white/15 px-1.5 py-1 focus:outline-none focus:border-[#20B8C0] disabled:opacity-60"
-                >
-                  {organizations.map((org) => (
-                    <option key={org.id} value={org.id} className="bg-[#101B2D] text-[#F7F8FA]">
-                      {org.name}
-                    </option>
-                  ))}
-                </select>
+              {isPlatformAdmin ? (
+                <>
+                  <div className="text-xs font-medium text-[#F7F8FA] truncate">
+                    Platform Control Center
+                  </div>
+                  <div className="text-[11px] text-slate-300 truncate mt-0.5">
+                    System Administrator
+                  </div>
+                </>
+              ) : canSwitchOrg ? (
+                <>
+                  <select
+                    aria-label="Switch organization workspace"
+                    value={organization?.id || ""}
+                    disabled={switching}
+                    onChange={handleOrgChange}
+                    className="w-full rounded bg-[#101B2D] text-xs font-medium text-[#F7F8FA] border border-white/15 px-1.5 py-1 focus:outline-none focus:border-[#20B8C0] disabled:opacity-60"
+                  >
+                    {organizations.map((org) => (
+                      <option key={org.id} value={org.id} className="bg-[#101B2D] text-[#F7F8FA]">
+                        {org.name}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="text-[11px] text-slate-300 truncate mt-0.5 capitalize">
+                    {organization ? `${organization.industry} • ${organization.org_type}` : "Personal Workspace"}
+                  </div>
+                </>
               ) : (
-                <div className="text-xs font-medium text-[#F7F8FA] truncate">
-                  {organization?.name || "MailPilot Demo Ops"}
-                </div>
+                <>
+                  <div className="text-xs font-medium text-[#F7F8FA] truncate">
+                    {organization?.name || "My Personal Workspace"}
+                  </div>
+                  <div className="text-[11px] text-slate-300 truncate mt-0.5 capitalize">
+                    {organization ? `${organization.industry} • ${organization.org_type}` : "Private Data"}
+                  </div>
+                </>
               )}
-              <div className="text-[11px] text-slate-300 truncate mt-0.5 capitalize">
-                {organization ? `${organization.industry} • ${organization.org_type}` : "PS01 Support Triage"}
-              </div>
             </div>
           </div>
         </div>
       </div>
 
       <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto" aria-label="Primary Navigation">
-        {NAV_GROUPS.map((group) => (
+        {navGroups.map((group) => (
           <div key={group.heading} className="space-y-1">
             <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
               {group.heading}
             </div>
-            {group.items.map(({ to, label, icon: Icon, end }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                onClick={onClose}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
-                    isActive
-                      ? "me-nav-active text-white"
-                      : "text-slate-300 border border-transparent hover:bg-[#182740] hover:text-white"
-                  }`
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{label}</span>
-              </NavLink>
-            ))}
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  onClick={onClose}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
+                      isLinkActive(item, isActive)
+                        ? "me-nav-active text-white"
+                        : "text-slate-300 border border-transparent hover:bg-[#182740] hover:text-white"
+                    }`
+                  }
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
           </div>
         ))}
+        {isPlatformAdmin && (
+          <div className="pt-2 border-t border-white/10">
+            <button
+              type="button"
+              onClick={async () => {
+                onClose?.();
+                await logout();
+              }}
+              className="w-full flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-300 hover:bg-[#182740] hover:text-[#F87171] transition-colors"
+            >
+              <LogOut className="h-4 w-4 shrink-0" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        )}
       </nav>
 
       <div className="p-4 border-t border-white/10">

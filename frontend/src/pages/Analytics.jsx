@@ -84,7 +84,7 @@ export default function Analytics() {
         }
       />
 
-      {loading && <LoadingState message="Loading analytics from SQLite..." rows={4} />}
+      {loading && <LoadingState message="Loading live database analytics..." rows={4} />}
 
       {!loading && error && (
         <ErrorState title="Could not load Analytics" message={error} onRetry={loadAnalytics} />

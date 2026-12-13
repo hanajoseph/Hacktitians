@@ -379,12 +379,17 @@ def update_ticket(
 
     for field, value in updates.items():
         prev_val = getattr(ticket, field)
-        if prev_val != value:
+        is_explicit_override = (
+            (field == "urgency" and value is not None and not ticket.manual_priority_override)
+            or (field == "category" and value is not None and not ticket.manual_category_override)
+        )
+        if prev_val != value or is_explicit_override:
             setattr(ticket, field, value)
-            changed_fields.append(field)
+            if prev_val != value:
+                changed_fields.append(field)
             if field == "subject" and value:
                 ticket.normalized_subject = normalize_subject(value)
-            if field in ("category", "urgency"):
+            if field in ("category", "urgency") and prev_val != value:
                 recalc_sla = True
             if field == "urgency":
                 ticket.manual_priority_override = True

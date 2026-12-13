@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import math
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
@@ -31,7 +32,7 @@ from app.schemas import (
     EmailResponse,
     ensure_utc,
 )
-from app.services.auth import get_current_context, require_roles
+from app.services.auth import get_current_context, require_workspace_owner_or_admin
 from app.services.classifier import classify_email
 from app.services.duplicate import (
     clean_email_body,
@@ -345,10 +346,40 @@ def process_single_email(
             )
 
         auto_create_enabled = bool(prefs.get("auto_create_tickets", True))
+        combined_text = f"{payload.subject} {payload.body}".lower()
+        has_support_signal = bool(
+            re.search(
+                r"\b(complaint|damaged|broken|cracked|missing|not arrived|delayed|delay|incorrect|"
+                r"discrepancy|error|fail(?:ed|ure|ing)?|outage|unavailable|refund|warranty|"
+                r"incident|emergency|unauthorized|suspicious|blocked|crash(?:ing)?|500|502|503)\b",
+                combined_text,
+            )
+        )
+        is_routine_update = bool(
+            re.search(
+                r"\b(duty roster|shift rotation|progress report|meeting confirmation|"
+                r"product availability|in stock|updated requirements|feedback on the initial|"
+                r"final website delivery|deployment approval)\b",
+                combined_text,
+            )
+        )
+        is_spam_auto_skip = (
+            source in ("gmail", "demo_seed")
+            and (classification.category == "spam" or intel.email_category == "spam")
+        )
         is_non_support_intel = (
-            intel.email_category in ("promotional", "personal", "notifications")
-            and classification.category not in ("bug_report", "refund_request")
-            and us_result.urgency not in ("critical", "high")
+            is_spam_auto_skip
+            or (
+                intel.email_category in ("promotional", "personal", "notifications")
+                and classification.category not in ("bug_report", "refund_request")
+                and us_result.urgency not in ("critical", "high")
+            )
+            or (
+                is_routine_update
+                and not has_support_signal
+                and classification.category not in ("bug_report", "refund_request")
+                and us_result.urgency != "critical"
+            )
         )
         if not auto_create_enabled or is_non_support_intel:
             email_row = Email(
@@ -999,7 +1030,7 @@ def load_sample_emails(
 @router.post("/reset-demo")
 def reset_demo_data(
     payload: DemoResetRequest,
-    ctx: tuple[User, UserSession, Organization] = Depends(require_roles("administrator")),
+    ctx: tuple[User, UserSession, Organization] = Depends(require_workspace_owner_or_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, int | str]:
     """Clear emails, tickets, and activities for the active org (Administrator only)."""

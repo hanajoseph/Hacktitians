@@ -3,19 +3,24 @@
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Organization, User, UserSession
+from app.models import Email, GmailConnection, Organization, Ticket, User, UserSession
 from app.schemas import (
     OrganizationResponse,
     OrganizationSwitchRequest,
     OrganizationUpdateRequest,
     UserResponse,
 )
-from app.services.auth import get_current_context, require_roles
+from app.services.auth import (
+    get_current_context,
+    require_roles,
+    require_workspace_owner_or_admin,
+)
 from app.services.reevaluate import reevaluate_emails_for_workspace
+from app.services.sla import as_utc, format_ist
 
 router = APIRouter(tags=["Organizations & Team"])
 
@@ -32,9 +37,9 @@ def list_organizations(
             db.query(Organization)
             .filter(
                 or_(
-                    Organization.is_personal.is_(False),
                     Organization.owner_user_id == user.id,
                     Organization.id == active_org.id,
+                    (Organization.is_personal.is_(False) & Organization.owner_user_id.is_(None)),
                 )
             )
             .order_by(Organization.id.asc())
@@ -65,6 +70,11 @@ def switch_organization(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot switch into another user's private workspace.",
         )
+    if target_org.owner_user_id is not None and target_org.owner_user_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot switch into another user's organization.",
+        )
     session_row.active_organization_id = target_org.id
     db.commit()
     return OrganizationResponse.model_validate(target_org)
@@ -73,7 +83,7 @@ def switch_organization(
 @router.patch("/api/organizations/current", response_model=OrganizationResponse)
 def update_current_organization(
     payload: OrganizationUpdateRequest,
-    ctx: tuple[User, UserSession, Organization] = Depends(require_roles("administrator")),
+    ctx: tuple[User, UserSession, Organization] = Depends(require_workspace_owner_or_admin),
     db: Session = Depends(get_db),
 ) -> OrganizationResponse:
     """Update the active organization's profile (Administrator only)."""
@@ -116,3 +126,91 @@ def list_team_users(
         .all()
     )
     return [UserResponse.model_validate(r) for r in rows]
+
+
+@router.get("/api/admin/overview")
+def get_platform_admin_overview(
+    ctx: tuple[User, UserSession, Organization] = Depends(require_roles("administrator")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Platform Administrator console: inspect all users, organizations, Gmail status, and usage counts."""
+    _, _, active_org = ctx
+    if active_org.is_personal:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Platform Admin overview requires a system administrator account.",
+        )
+
+    orgs = db.query(Organization).order_by(Organization.id.asc()).all()
+    users = db.query(User).order_by(User.id.asc()).all()
+    org_by_id = {o.id: o for o in orgs}
+
+    email_counts_by_org = dict(
+        db.query(Email.organization_id, func.count(Email.id)).group_by(Email.organization_id).all()
+    )
+    ticket_counts_by_org = dict(
+        db.query(Ticket.organization_id, func.count(Ticket.id)).group_by(Ticket.organization_id).all()
+    )
+    user_counts_by_org = dict(
+        db.query(User.organization_id, func.count(User.id)).group_by(User.organization_id).all()
+    )
+    session_counts_by_user = dict(
+        db.query(UserSession.user_id, func.count(UserSession.id)).group_by(UserSession.user_id).all()
+    )
+    gmail_conns = db.query(GmailConnection).all()
+    gmail_by_user = {g.user_id: g for g in gmail_conns}
+
+    user_rows = []
+    for u in users:
+        org = org_by_id.get(u.organization_id)
+        gm = gmail_by_user.get(u.id)
+        user_rows.append(
+            {
+                "id": u.id,
+                "full_name": u.full_name,
+                "email": u.email,
+                "role": u.role,
+                "industry": u.industry,
+                "is_active": u.is_active,
+                "organization_id": u.organization_id,
+                "organization_name": org.name if org else "—",
+                "is_personal_workspace": bool(org.is_personal) if org else False,
+                "email_count": int(email_counts_by_org.get(u.organization_id, 0)),
+                "ticket_count": int(ticket_counts_by_org.get(u.organization_id, 0)),
+                "gmail_status": gm.status if gm else "disconnected",
+                "gmail_email": gm.google_email if gm else None,
+                "active_sessions": int(session_counts_by_user.get(u.id, 0)),
+                "created_at": as_utc(u.created_at).isoformat(),
+                "created_at_ist": format_ist(u.created_at),
+            }
+        )
+
+    org_rows = [
+        {
+            "id": o.id,
+            "name": o.name,
+            "industry": o.industry,
+            "org_type": o.org_type,
+            "timezone": o.timezone,
+            "is_personal": bool(o.is_personal),
+            "owner_user_id": o.owner_user_id,
+            "user_count": int(user_counts_by_org.get(o.id, 0)),
+            "email_count": int(email_counts_by_org.get(o.id, 0)),
+            "ticket_count": int(ticket_counts_by_org.get(o.id, 0)),
+            "created_at": as_utc(o.created_at).isoformat(),
+            "created_at_ist": format_ist(o.created_at),
+        }
+        for o in orgs
+    ]
+
+    return {
+        "database_dialect": db.bind.dialect.name if db.bind is not None else "unknown",
+        "total_users": len(users),
+        "total_organizations": len(orgs),
+        "total_emails": int(sum(email_counts_by_org.values())),
+        "total_tickets": int(sum(ticket_counts_by_org.values())),
+        "active_sessions": int(sum(session_counts_by_user.values())),
+        "gmail_connected_count": sum(1 for g in gmail_conns if g.status == "connected"),
+        "users": user_rows,
+        "organizations": org_rows,
+    }

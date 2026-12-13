@@ -16,9 +16,16 @@ import IncidentRadar from "./pages/IncidentRadar";
 import Analytics from "./pages/Analytics";
 import Team from "./pages/Team";
 import Settings from "./pages/Settings";
+import FeedbackSubmit from "./pages/FeedbackSubmit";
+import AdminDashboard from "./pages/AdminDashboard";
+import AdminUsers from "./pages/AdminUsers";
+import AdminFeedback from "./pages/AdminFeedback";
+import AdminAnalytics from "./pages/AdminAnalytics";
+import AdminSystem from "./pages/AdminSystem";
 
 function WorkspaceShell() {
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, loading, user, organization } = useAuth();
+  const isPlatformAdmin = user?.role === "administrator" && !organization?.is_personal;
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState(null);
@@ -110,16 +117,55 @@ function WorkspaceShell() {
 
         <main key={workspaceVersion} className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            <Route
+              path="/"
+              element={isPlatformAdmin ? <Navigate to="/admin" replace /> : <Dashboard />}
+            />
             <Route path="/inbox" element={<Inbox onNotify={pushToast} />} />
             <Route path="/board" element={<TicketBoard onNotify={pushToast} />} />
             <Route path="/tickets" element={<Tickets onNotify={pushToast} />} />
             <Route path="/tickets/:ticketId" element={<TicketDetails onNotify={pushToast} />} />
             <Route path="/incidents" element={<IncidentRadar onNotify={pushToast} />} />
             <Route path="/analytics" element={<Analytics />} />
+            <Route path="/feedback" element={<FeedbackSubmit onNotify={pushToast} />} />
             <Route path="/team" element={<Team />} />
             <Route path="/settings" element={<Settings onNotify={pushToast} />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+
+            <Route
+              path="/admin"
+              element={isPlatformAdmin ? <AdminDashboard /> : <Navigate to="/" replace />}
+            />
+            <Route
+              path="/admin/users"
+              element={
+                isPlatformAdmin ? <AdminUsers onNotify={pushToast} /> : <Navigate to="/" replace />
+              }
+            />
+            <Route
+              path="/admin/analytics"
+              element={isPlatformAdmin ? <AdminAnalytics /> : <Navigate to="/" replace />}
+            />
+            <Route
+              path="/admin/feedback"
+              element={
+                isPlatformAdmin ? <AdminFeedback onNotify={pushToast} /> : <Navigate to="/" replace />
+              }
+            />
+            <Route
+              path="/admin/system"
+              element={isPlatformAdmin ? <AdminSystem /> : <Navigate to="/" replace />}
+            />
+            <Route
+              path="/admin/settings"
+              element={
+                isPlatformAdmin ? <Settings onNotify={pushToast} /> : <Navigate to="/" replace />
+              }
+            />
+
+            <Route
+              path="*"
+              element={<Navigate to={isPlatformAdmin ? "/admin" : "/"} replace />}
+            />
           </Routes>
         </main>
       </div>

@@ -166,8 +166,8 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Operations Overview"
-        subtitle="Live support intelligence computed from persisted SQLite emails, tickets, and SLA deadlines."
+        title="My Operations Overview"
+        subtitle="Personal email intelligence, support tickets, SLA deadlines, and incident alerts from your private database records."
         actions={
           <>
             <button

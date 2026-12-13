@@ -6,10 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.database import get_db, seed_default_settings
-from app.models import Organization, User, UserSession
+from app.database import get_db, seed_default_settings, utc_now
+from app.models import Activity, Organization, User, UserSession
 from app.schemas import (
     AuthTokenResponse,
+    ChangePasswordRequest,
     LoginRequest,
     MeResponse,
     OnboardRequest,
@@ -44,27 +45,24 @@ def _normalized_preferences(user: User) -> dict:
 
 
 @router.get("/demo-accounts")
-def list_demo_accounts() -> list[dict[str, str]]:
-    """Return documented demo account emails and roles for hackathon evaluation."""
+def list_demo_accounts(db: Session = Depends(get_db)) -> list[dict[str, str]]:
+    """Return seeded industry demo user profiles (no passwords or secrets)."""
+    demo_users = (
+        db.query(User, Organization)
+        .join(Organization, User.organization_id == Organization.id)
+        .filter(User.email.like("%@demo.mailpilot.test"), User.is_active.is_(True))
+        .order_by(User.id.asc())
+        .all()
+    )
     return [
         {
-            "role": "administrator",
-            "label": "Administrator",
-            "email": "admin@mailpilot.demo",
-            "description": "Full access: settings, team, demo reset, organization switching.",
-        },
-        {
-            "role": "manager",
-            "label": "Manager",
-            "email": "manager@mailpilot.demo",
-            "description": "View team, monitor escalations, triage & resolve tickets.",
-        },
-        {
-            "role": "support_agent",
-            "label": "Support Agent",
-            "email": "agent@mailpilot.demo",
-            "description": "Process emails, draft replies, update & resolve tickets.",
-        },
+            "role": user.role,
+            "industry": org.industry,
+            "label": f"{user.full_name} ({org.industry.title()})",
+            "email": user.email,
+            "description": org.org_type or org.name,
+        }
+        for user, org in demo_users
     ]
 
 
@@ -90,6 +88,16 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthTokenResp
             detail="User organization missing.",
         )
 
+    user.last_login_at = utc_now()
+    db.add(
+        Activity(
+            user_id=user.id,
+            organization_id=org.id,
+            ticket_id=None,
+            activity_type="user_login",
+            description=f"Signed in: {user.email} ({user.role}).",
+        )
+    )
     raw_token, session_row = create_user_session(
         db, user, remember_me=payload.remember_me
     )
@@ -146,6 +154,15 @@ def onboard_organization(
     db.flush()
     org.owner_user_id = user.id
     seed_default_settings(db, organization_id=org.id, industry=org.industry)
+    db.add(
+        Activity(
+            user_id=user.id,
+            organization_id=org.id,
+            ticket_id=None,
+            activity_type="user_registered",
+            description=f"New account registered: {user.full_name} ({user.email}, {user.industry}).",
+        )
+    )
     db.commit()
     db.refresh(org)
     db.refresh(user)
@@ -201,7 +218,7 @@ def register_account(
         full_name=payload.full_name.strip(),
         email=payload.email,
         password_hash=hash_password(payload.password),
-        role="administrator",
+        role="personal_user",
         industry=payload.industry,
         preferences=dict(DEFAULT_USER_PREFERENCES),
         is_active=True,
@@ -210,6 +227,15 @@ def register_account(
     db.flush()
     org.owner_user_id = user.id
     seed_default_settings(db, organization_id=org.id, industry=org.industry)
+    db.add(
+        Activity(
+            user_id=user.id,
+            organization_id=org.id,
+            ticket_id=None,
+            activity_type="user_registered",
+            description=f"New account registered: {user.full_name} ({user.email}, {user.industry}).",
+        )
+    )
     db.commit()
     db.refresh(org)
     db.refresh(user)
@@ -247,9 +273,9 @@ def get_me(
             db.query(Organization)
             .filter(
                 or_(
-                    Organization.is_personal.is_(False),
                     Organization.owner_user_id == user.id,
                     Organization.id == active_org.id,
+                    (Organization.is_personal.is_(False) & Organization.owner_user_id.is_(None)),
                 )
             )
             .order_by(Organization.id.asc())
@@ -332,4 +358,30 @@ def update_preferences(
         "organization": OrganizationResponse.model_validate(active_org),
         "preferences": prefs,
         **({"reevaluation": reevaluation} if reevaluation is not None else {}),
+    }
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Verify current password, store new scrypt hash, and revoke other active sessions."""
+    user, current_session, _ = ctx
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect.",
+        )
+
+    user.password_hash = hash_password(payload.new_password)
+    db.query(UserSession).filter(
+        UserSession.user_id == user.id,
+        UserSession.id != current_session.id,
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {
+        "status": "password_updated",
+        "message": "Password changed successfully. Other active sessions were signed out.",
     }

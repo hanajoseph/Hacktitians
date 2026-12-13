@@ -11,9 +11,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database import get_db, init_db
+from app.routes.admin import router as admin_router
 from app.routes.analytics import router as analytics_router
 from app.routes.auth import router as auth_router
 from app.routes.emails import router as emails_router
+from app.routes.feedback import router as feedback_router
 from app.routes.gmail import router as gmail_router
 from app.routes.incidents import router as incidents_router
 from app.routes.organizations import router as organizations_router
@@ -32,8 +34,9 @@ def get_cors_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize SQLite tables and default policy/user rows on startup."""
-    init_db()
+    """Initialize tables and default policy/user rows on live server startup (skipped under pytest overrides)."""
+    if os.getenv("PYTEST_CURRENT_TEST") is None and not _app.dependency_overrides:
+        init_db()
     yield
 
 
@@ -60,6 +63,8 @@ app.include_router(tickets_router)
 app.include_router(settings_router)
 app.include_router(sla_router)
 app.include_router(incidents_router)
+app.include_router(feedback_router)
+app.include_router(admin_router)
 app.include_router(analytics_router)
 
 

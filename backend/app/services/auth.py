@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db, utc_now
 from app.models import Organization, User, UserSession
 
-VALID_ROLES = ("administrator", "manager", "support_agent")
+VALID_ROLES = ("administrator", "manager", "support_agent", "personal_user")
 SESSION_HOURS_DEFAULT = 12
 SESSION_DAYS_REMEMBER = 30
 
@@ -166,3 +166,38 @@ def require_roles(*allowed_roles: str):
         return ctx
 
     return _checker
+
+
+def require_workspace_owner_or_admin(
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+) -> tuple[User, UserSession, Organization]:
+    """Allow platform/org Administrators OR the owner of a private personal workspace."""
+    user, _, active_org = ctx
+    if user.role == "administrator":
+        return ctx
+    if (
+        user.role == "personal_user"
+        and active_org.is_personal
+        and active_org.owner_user_id == user.id
+    ):
+        return ctx
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=(
+            f"Permission denied for role '{user.role}'. "
+            "Requires Administrator or personal workspace ownership."
+        ),
+    )
+
+
+def require_platform_admin(
+    ctx: tuple[User, UserSession, Organization] = Depends(get_current_context),
+) -> tuple[User, UserSession, Organization]:
+    """Strictly allow only authenticated system/platform Administrators (never personal users)."""
+    user, _, active_org = ctx
+    if user.role != "administrator" or active_org.is_personal:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. Platform Administrator privileges are required.",
+        )
+    return ctx

@@ -9,7 +9,7 @@ import re
 from typing import Any
 
 ORDER_ID_RE = re.compile(
-    r"\b((?:ORD|ORDER)[-#:\s]*\d{3,10})\b",
+    r"\b((?:ORD|ORDER)[-#:\s]*(?:[A-Z]{1,4}[-_]?)?\d{3,10})\b",
     re.IGNORECASE,
 )
 ACCOUNT_ID_RE = re.compile(
@@ -79,6 +79,9 @@ def _normalize_identifier(raw: str, canonical_prefix: str) -> str:
     """Normalize IDs like 'Order #12345' -> 'ORDER-12345' or preserve ORD-12345."""
     cleaned = re.sub(r"[\s:#]+", "-", raw.strip().upper())
     cleaned = re.sub(r"-{2,}", "-", cleaned)
+    # Prevent prose cue words ("order ORD-80808") from double-prefixing ("ORDER-ORD-80808")
+    cleaned = re.sub(r"^(?:ORDER|ORD)-(?=ORD-)", "", cleaned)
+    cleaned = re.sub(r"^(?:ACCOUNT|ACCT|ACC)-(?=ACC-|ACCT-|ACCOUNT-)", "", cleaned)
     # Preserve ORD- / ORDER- / ACC- / ACCOUNT- prefix style cleanly
     if cleaned.startswith(("ORD-", "ORDER-", "ACC-", "ACCOUNT-", "ACCT-")):
         return cleaned

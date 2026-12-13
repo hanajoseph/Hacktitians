@@ -165,13 +165,14 @@ CONTEXT_PATTERNS: list[tuple[re.Pattern[str], str, float, str]] = [
     (
         re.compile(
             r"\b(?:verify\s+your\s+password\s+immediately|account\s+suspended\s+click\s+here|"
-            r"claim\s+your\s+prize|you\s+(?:have\s+)?won|lottery|crypto\s+giveaway|"
-            r"guaranteed\s+roi|urgent\s+wire\s+transfer|seo\s+backlinks|buy\s+followers|"
+            r"claim\s+your\s+prize|claim\s+your\s+reward|you\s+(?:have\s+)?won|lottery|crypto\s+giveaway|"
+            r"guaranteed\s+roi|guaranteed\s+to\s+boost|urgent\s+wire\s+transfer|promotional\s+wire|unverified\s+link|"
+            r"verify\s+your\s+bank\s+account|exclusive\s+marketing\s+partnership|seo\s+backlinks|buy\s+followers|"
             r"earn\s+\$\d+[,\d]*\s+(?:daily|weekly))\b",
             re.I,
         ),
         "spam",
-        4.4,
+        4.6,
         "ctx:phishing_or_scam",
     ),
     (
@@ -185,11 +186,14 @@ CONTEXT_PATTERNS: list[tuple[re.Pattern[str], str, float, str]] = [
         re.compile(
             r"\b(?:newsletter|seasonal\s+sale|summer\s+sale|winter\s+sale|flash\s+sale|"
             r"new\s+collection|early\s+access|webinar\s+invitation|discount\s+code|"
-            r"promo\s+code|\d+%\s+off|loyalty\s+rewards|member\s+perks)\b",
+            r"promo\s+code|\d+%\s+off|loyalty\s+rewards|member\s+perks|"
+            r"creative\s+subscription|pro\s+suite|annual\s+billing|upgrade\s+your\s+creative\s+workspace|"
+            r"promotional\s+(?:package|offer|pricing|discount)|limited[- ]time\s+(?:promotional\s+)?offer|"
+            r"business\s+promotion|marketing\s+software|marketing\s+supplies|save\s+\d+%|unsubscribe\s+anytime)\b",
             re.I,
         ),
         "promotional",
-        3.5,
+        5.0,
         "ctx:legit_promotional",
     ),
     # Financial / Security
@@ -197,35 +201,37 @@ CONTEXT_PATTERNS: list[tuple[re.Pattern[str], str, float, str]] = [
         re.compile(
             r"\b(?:charged\s+twice|double\s+charge|duplicate\s+charge|unauthorized\s+charge|"
             r"payment\s+reversal|chargeback|fraud|security\s+breach|data\s+leak|"
-            r"unauthorized\s+access|billing\s+dispute|money\s+back)\b",
+            r"unauthorized\s+access|billing\s+dispute|money\s+back|suspicious\s+login\s+attempts?|brute[- ]?force)\b",
             re.I,
         ),
         "financial_security",
-        3.8,
+        3.9,
         "ctx:financial_or_security",
     ),
     # Healthcare
     (
         re.compile(
-            r"\b(?:appointment|reschedule|clinic|patient\s+portal|telehealth|"
-            r"lab\s+results|medical\s+report|discharge\s+summary|copay|insurance\s+claim|"
-            r"prescription|doctor|diagnosis)\b",
+            r"\b(?:appointment|reschedule|clinic|patient(?:\s+portal|\s+report)?|telehealth|"
+            r"lab\s+results|medical\s+(?:report|emergency|assistance)|discharge\s+summary|copay|insurance\s+claim|"
+            r"prescription|doctor|diagnosis|nursing\s+staff|duty\s+roster|shift\s+rotation|outpatient|"
+            r"hospital\s+staff|clinical\s+staff|ward\s+[a-z0-9]+|cardiology|triage|chest\s+pain|respiratory\s+distress)\b",
             re.I,
         ),
         "healthcare",
-        3.7,
+        4.0,
         "ctx:healthcare_ops",
     ),
     # Shopping / Orders
     (
         re.compile(
-            r"\b(?:ord[-_ ]?\d+|order\s*#?\d+|arrived\s+damaged|wrong\s+item|"
-            r"missing\s+package|shipment|courier|tracking\s+number|replacement|"
-            r"checkout|cart|delivery\s+delay|refund)\b",
+            r"\b(?:ord[-_ ]?[a-z]{0,4}\d+|order\s*#?[a-z]{0,4}\d+|arrived\s+damaged|received\s+damaged|wrong\s+item|"
+            r"missing\s+package|shipment|courier|tracking\s+number|replacement|has\s+still\s+not\s+arrived|"
+            r"checkout|cart|delivery\s+delay|refund|product\s+availability|wireless\s+headphones|in\s+stock|"
+            r"product\s+warranty|warranty\s+period|warranty\s+service)\b",
             re.I,
         ),
         "shopping",
-        3.4,
+        3.6,
         "ctx:shopping_or_order",
     ),
     # Transactional
@@ -253,13 +259,16 @@ CONTEXT_PATTERNS: list[tuple[re.Pattern[str], str, float, str]] = [
     # Professional / Work
     (
         re.compile(
-            r"\b(?:production\s+down|500\s+error|502|503|stack\s+trace|login\s+failure|"
-            r"application\s+crashing|system\s+unavailable|\bsso\b|\bapi\b|sprint|"
-            r"pull\s+request|vendor\s+contract|\bnda\b|deployment|roadmap|meeting\s+agenda)\b",
+            r"\b(?:production\s+down|production\s+server|500\s+error|502|503|stack\s+trace|login\s+failure|"
+            r"application\s+crashing|system\s+unavailable|\bsso\b|\bapi\b|api\s+integration|sprint|"
+            r"pull\s+request|vendor\s+contract|\bnda\b|deployment|roadmap|meeting\s+agenda|"
+            r"website\s+design|client\s+project|design\s+submission|updated\s+requirements|"
+            r"meeting\s+confirmation|review\s+call|final\s+website\s+delivery|progress\s+report|"
+            r"software\s+development)\b",
             re.I,
         ),
         "professional_work",
-        3.3,
+        3.5,
         "ctx:work_or_technical",
     ),
     # Personal
@@ -425,6 +434,13 @@ def classify_email_intelligence(
     ]
     if needs_review:
         tags.append(f"needs_review:below_{int(needs_review_threshold)}")
+    if top_cat == "healthcare" and re.search(
+        r"\b(?:incorrect\s+patient\s+report|serious\s+discrepancy)\b",
+        f"{clean_subject} {clean_body}",
+        re.I,
+    ):
+        needs_review = True
+        tags.append("needs_review:clinical_discrepancy")
 
     return EmailIntelligenceResult(
         email_category=top_cat,

@@ -17,6 +17,7 @@ import { GmailConnectionCard } from "../components/GmailConnectionCard";
 import { useAuth } from "../context/AuthContext";
 import {
   applyIndustryProfile,
+  changePassword,
   fetchIndustryProfiles,
   fetchSettings,
   fetchUserPreferences,
@@ -28,7 +29,9 @@ import {
 
 export default function Settings({ onNotify }) {
   const { user, organization, refreshAuth } = useAuth();
-  const canEdit = user?.role === "administrator";
+  const canEdit =
+    user?.role === "administrator" ||
+    (user?.role === "personal_user" && Boolean(organization?.is_personal));
   const [items, setItems] = useState([]);
   const [threshold, setThreshold] = useState(0.45);
   const [profiles, setProfiles] = useState([]);
@@ -46,6 +49,13 @@ export default function Settings({ onNotify }) {
   const [saving, setSaving] = useState(false);
   const [savingOrg, setSavingOrg] = useState(false);
   const [savingPrefs, setSavingPrefs] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({
+    current_password: "",
+    new_password: "",
+    confirm_new_password: "",
+  });
+  const [passwordError, setPasswordError] = useState("");
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
@@ -236,6 +246,42 @@ export default function Settings({ onNotify }) {
     }
   }
 
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    setPasswordError("");
+    if (passwordForm.new_password.length < 6) {
+      setPasswordError("New password must be at least 6 characters.");
+      return;
+    }
+    if (passwordForm.new_password !== passwordForm.confirm_new_password) {
+      setPasswordError("New password and confirmation do not match.");
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const res = await changePassword(passwordForm);
+      setPasswordForm({
+        current_password: "",
+        new_password: "",
+        confirm_new_password: "",
+      });
+      onNotify?.({
+        type: "success",
+        title: "Password changed",
+        message: res?.message || "Your password has been updated.",
+      });
+    } catch (err) {
+      setPasswordError(err.message || "Could not update password.");
+      onNotify?.({
+        type: "error",
+        title: "Password change failed",
+        message: err.message || "Could not update password.",
+      });
+    } finally {
+      setChangingPassword(false);
+    }
+  }
+
   async function handleOrgSave(e) {
     e.preventDefault();
     if (!canEdit) return;
@@ -368,6 +414,100 @@ export default function Settings({ onNotify }) {
       )}
 
       <GmailConnectionCard onNotify={onNotify} />
+
+      <section className="me-card rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Shield className="h-4 w-4 text-[#20B8C0]" />
+            <h2 className="text-base font-semibold text-ink">
+              Account Profile &amp; Password Security
+            </h2>
+          </div>
+          <span className="rounded-full bg-surface-muted border border-line px-2.5 py-0.5 text-[11px] font-medium text-ink">
+            Account #{user?.id} ·{" "}
+            {user?.role === "personal_user"
+              ? "Personal User"
+              : user?.role === "administrator"
+              ? "Admin"
+              : user?.role}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="rounded-lg border border-line bg-canvas px-3 py-2">
+            <div className="text-ink-muted">Full Name</div>
+            <div className="font-semibold text-ink mt-0.5">{user?.full_name || "—"}</div>
+          </div>
+          <div className="rounded-lg border border-line bg-canvas px-3 py-2">
+            <div className="text-ink-muted">Registered Email</div>
+            <div className="font-semibold text-ink mt-0.5 break-all">{user?.email || "—"}</div>
+          </div>
+          <div className="rounded-lg border border-line bg-canvas px-3 py-2">
+            <div className="text-ink-muted">Workspace Scope</div>
+            <div className="font-semibold text-ink mt-0.5">
+              {organization?.is_personal ? "Private Personal Workspace" : organization?.name}
+            </div>
+          </div>
+        </div>
+
+        <form onSubmit={handleChangePassword} className="pt-2 border-t border-line space-y-3">
+          <div className="text-xs font-semibold text-ink">Change Password</div>
+          {passwordError && (
+            <div className="rounded-lg border border-terracotta/35 bg-terracotta-soft px-3 py-2 text-xs text-terracotta-ink">
+              {passwordError}
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="password"
+              aria-label="Current password"
+              placeholder="Current password"
+              value={passwordForm.current_password}
+              onChange={(e) =>
+                setPasswordForm((p) => ({ ...p, current_password: e.target.value }))
+              }
+              required
+              className="rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+            />
+            <input
+              type="password"
+              aria-label="New password"
+              placeholder="New password (min 6 chars)"
+              value={passwordForm.new_password}
+              onChange={(e) =>
+                setPasswordForm((p) => ({ ...p, new_password: e.target.value }))
+              }
+              required
+              className="rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+            />
+            <input
+              type="password"
+              aria-label="Confirm new password"
+              placeholder="Confirm new password"
+              value={passwordForm.confirm_new_password}
+              onChange={(e) =>
+                setPasswordForm((p) => ({ ...p, confirm_new_password: e.target.value }))
+              }
+              required
+              className="rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:bg-surface focus:border-[#20B8C0] focus:outline-none"
+            />
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={changingPassword}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface hover:bg-surface-muted disabled:opacity-60 px-3.5 py-2 text-xs font-medium text-ink transition-colors"
+            >
+              {changingPassword ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5 text-[#20B8C0]" />
+              )}
+              <span>{changingPassword ? "Updating..." : "Update Password"}</span>
+            </button>
+          </div>
+        </form>
+      </section>
 
       <form
         onSubmit={handleSavePreferences}
